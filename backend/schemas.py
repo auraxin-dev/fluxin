@@ -60,4 +60,5 @@ class SourceBundle:
     segments: list[Segment]
     youtube_id: str | None = None
     local_video: Path | None = None
+    language: str = "en"  # 课程学习语言：en / ko
     article_url: str | None = None

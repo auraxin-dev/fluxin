@@ -21,6 +21,30 @@ def _yt_proxy() -> str | None:
     return os.environ.get("YOUTUBE_PROXY", "").strip() or None
 
 
+# 网络超时：YouTube 限流（429）或连接无响应时尽快失败，让课程显示错误、可以重试，
+# 而不是让后台线程无限期挂住、课程一直停在 pending。
+_SOCKET_TIMEOUT_SECONDS = 20
+_YTDLP_NETWORK_OPTIONS = {
+    "socket_timeout": _SOCKET_TIMEOUT_SECONDS,
+    "retries": 3,
+    "extractor_retries": 2,
+}
+# youtube-transcript-api 的 requests 调用默认没有超时：(连接, 读取) 秒
+_TRANSCRIPT_API_TIMEOUT = (10, 20)
+
+
+def _timeout_session():
+    """requests.Session that applies a default timeout to every request."""
+    from requests import Session
+
+    class _TimeoutSession(Session):
+        def request(self, method, url, **kwargs):
+            kwargs.setdefault("timeout", _TRANSCRIPT_API_TIMEOUT)
+            return super().request(method, url, **kwargs)
+
+    return _TimeoutSession()
+
+
 def _default_cookies_file() -> str | None:
     """Pick up a Netscape cookies.txt placed by the user/deploy, so the web flow
     gets YouTube cookies without a CLI flag. Priority: explicit env var, then
@@ -54,6 +78,13 @@ def build_youtube_lesson(
         try:
             bundle = _build_with_transcript_api(url, video_id)
         except Exception as second_error:
+            details = f"{first_error} {second_error}"
+            if "429" in details or "Too Many Requests" in details or "RequestBlocked" in type(second_error).__name__:
+                raise RuntimeError(
+                    "YouTube 暂时限制了请求（HTTP 429），请过几分钟后点击重试。"
+                ) from second_error
+            if "timed out" in details.lower() or "timeout" in details.lower():
+                raise RuntimeError("连接 YouTube 超时，请检查网络后点击重试。") from second_error
             raise RuntimeError(
                 "YouTube 字幕获取失败：yt-dlp 和 youtube-transcript-api 都未成功。"
                 "如果这是受限视频，请尝试更换公开视频，或传入 --youtube-cookies。"
@@ -69,6 +100,7 @@ def build_youtube_lesson(
             segments=bundle.segments,
             youtube_id=bundle.youtube_id,
             local_video=audio_path,
+            language=bundle.language,
         )
 
     return bundle
@@ -92,6 +124,7 @@ def _download_audio(url: str, video_id: str, cache_dir: Path, cookies_file: str 
         "postprocessors": [{"key": "FFmpegExtractAudio", "preferredcodec": "m4a", "preferredquality": "128"}],
         "quiet": True,
         "no_warnings": True,
+        **_YTDLP_NETWORK_OPTIONS,
     }
     _ffmpeg_dir = find_ffmpeg_dir()
     if _ffmpeg_dir:
@@ -119,47 +152,113 @@ def download_youtube_audio(url: str, cookies_file: str | None = None) -> Path:
     return _download_audio(url, video_id, cache_dir, cookies_file)
 
 
+# 课程支持的学习语言：视频原语言在其中就按原语言抓字幕，否则沿用英语。
+SUPPORTED_LANGUAGES = ("en", "ko")
+DEFAULT_LANGUAGE = "en"
+
+
+def _base_language(code: str | None) -> str:
+    """'ko-orig' / 'en-US' / 'ko_KR' -> 'ko' / 'en' / 'ko'."""
+    return re.split(r"[-_]", str(code or "").strip().lower(), maxsplit=1)[0]
+
+
+def _detect_video_language(info: dict) -> str:
+    """视频原语言：优先 yt-dlp 的 language 字段，其次自动字幕里的 '<lang>-orig' 轨。"""
+    language = _base_language(info.get("language"))
+    if not language:
+        for key in (info.get("automatic_captions") or {}):
+            if key.endswith("-orig"):
+                language = _base_language(key)
+                break
+    return language if language in SUPPORTED_LANGUAGES else DEFAULT_LANGUAGE
+
+
+def _pick_subtitle_track(info: dict, language: str) -> tuple[str, bool] | None:
+    """返回 (字幕轨 key, 是否自动字幕)。手动字幕优先，其次原语言自动字幕。
+
+    自动字幕只取 '<lang>-orig' 或 '<lang>'；'<lang>-<别的语言>' 是 YouTube 机器翻译，不要。
+    """
+    manual = info.get("subtitles") or {}
+    auto = info.get("automatic_captions") or {}
+    manual_keys = [k for k in manual if _base_language(k) == language and k != "live_chat"]
+    if manual_keys:
+        exact = [k for k in manual_keys if k.lower() == language]
+        return (exact or sorted(manual_keys))[0], False
+    for key in (f"{language}-orig", language):
+        if key in auto:
+            return key, True
+    return None
+
+
 def _build_with_ytdlp(url: str, video_id: str, cookies_file: str | None = None) -> SourceBundle:
     from yt_dlp import YoutubeDL
 
     cache_dir = _BASE_DIR / ".cache" / "youtube" / video_id
     info_cache = cache_dir / "info.json"
-    cached_vtt = _find_subtitle(cache_dir, video_id) if cache_dir.exists() else None
+    cached_info: dict = {}
+    if info_cache.exists():
+        try:
+            cached_info = json.loads(info_cache.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            cached_info = {}
+    # 旧缓存没有记录语言/字幕轨（那时一律抓英文），不复用，重新识别一次。
+    cached_track = str(cached_info.get("subtitle_track") or "")
+    cached_vtt = cache_dir / f"{video_id}.{cached_track}.vtt" if cached_track else None
 
-    if cached_vtt and info_cache.exists():
+    base_options = {"skip_download": True, "quiet": True, "no_warnings": True, **_YTDLP_NETWORK_OPTIONS}
+    if cookies_file:
+        base_options["cookiefile"] = cookies_file
+    if proxy := _yt_proxy():
+        base_options["proxy"] = proxy
+
+    if cached_vtt and cached_vtt.exists() and cached_info.get("language"):
         print(f"  复用已缓存字幕：{cached_vtt}", flush=True)
         subtitle_path = cached_vtt
-        title = json.loads(info_cache.read_text(encoding="utf-8")).get("title", video_id)
+        title = cached_info.get("title", video_id)
+        language = str(cached_info["language"])
     else:
+        with YoutubeDL(base_options) as ydl:
+            info = ydl.extract_info(url, download=False)
+        language = _detect_video_language(info)
+        track = _pick_subtitle_track(info, language)
+        if track is None and language != DEFAULT_LANGUAGE:
+            print(f"  未找到 {language} 字幕，改用英文字幕", flush=True)
+            language = DEFAULT_LANGUAGE
+            track = _pick_subtitle_track(info, language)
+        if track is None:
+            raise RuntimeError("未找到可用字幕（英文/韩文），无法生成精听页面。")
+        track_key, is_auto = track
+        print(f"  视频语言：{language}，字幕轨：{track_key}{'（自动字幕）' if is_auto else ''}", flush=True)
+
         with tempfile.TemporaryDirectory(prefix="english-lesson-") as tmpdir:
             tmp_path = Path(tmpdir)
             options = {
-                "skip_download": True,
-                "quiet": True,
-                "no_warnings": True,
-                "writesubtitles": True,
-                "writeautomaticsub": True,
-                "subtitleslangs": ["en.*", "en"],
+                **base_options,
+                "writesubtitles": not is_auto,
+                "writeautomaticsub": is_auto,
+                "subtitleslangs": [track_key],
                 "subtitlesformat": "vtt",
                 "outtmpl": str(tmp_path / "%(id)s.%(ext)s"),
             }
-            if cookies_file:
-                options["cookiefile"] = cookies_file
-            if proxy := _yt_proxy():
-                options["proxy"] = proxy
             with YoutubeDL(options) as ydl:
-                info = ydl.extract_info(url, download=True)
+                ydl.process_ie_result(info, download=True)
 
-            tmp_vtt = _find_subtitle(tmp_path, info["id"])
+            tmp_vtt = tmp_path / f"{info['id']}.{track_key}.vtt"
+            if not tmp_vtt.exists():
+                tmp_vtt = _find_subtitle(tmp_path, info["id"])
             if not tmp_vtt:
-                raise RuntimeError("未找到英文字幕，无法生成精听页面。")
+                raise RuntimeError("字幕下载失败，无法生成精听页面。")
 
             cache_dir.mkdir(parents=True, exist_ok=True)
-            subtitle_path = cache_dir / tmp_vtt.name
+            subtitle_path = cache_dir / f"{video_id}.{track_key}.vtt"
             shutil.copy(tmp_vtt, subtitle_path)
             title = info.get("title", info["id"])
             info_cache.write_text(
-                json.dumps({"title": title, "id": video_id}, ensure_ascii=False),
+                json.dumps(
+                    {"title": title, "id": video_id, "language": language,
+                     "subtitle_track": track_key},
+                    ensure_ascii=False,
+                ),
                 encoding="utf-8",
             )
 
@@ -173,6 +272,7 @@ def _build_with_ytdlp(url: str, video_id: str, cookies_file: str | None = None) 
         source_value=url,
         segments=segments,
         youtube_id=video_id,
+        language=language,
     )
 
 
@@ -183,11 +283,22 @@ def _build_with_transcript_api(url: str, video_id: str) -> SourceBundle:
         from youtube_transcript_api.proxies import GenericProxyConfig
 
         api = YouTubeTranscriptApi(
-            proxy_config=GenericProxyConfig(http_url=proxy, https_url=proxy)
+            proxy_config=GenericProxyConfig(http_url=proxy, https_url=proxy),
+            http_client=_timeout_session(),
         )
     else:
-        api = YouTubeTranscriptApi()
-    transcript = api.fetch(video_id, languages=["en", "en-US", "en-GB"])
+        api = YouTubeTranscriptApi(http_client=_timeout_session())
+    # 按 YouTube 自动生成轨（= 视频原语言）决定语言；拿不到就沿用英文。
+    language = DEFAULT_LANGUAGE
+    try:
+        for item in api.list(video_id):
+            if item.is_generated and _base_language(item.language_code) in SUPPORTED_LANGUAGES:
+                language = _base_language(item.language_code)
+                break
+    except Exception:
+        pass
+    preferred = ["ko", "ko-KR"] if language == "ko" else ["en", "en-US", "en-GB"]
+    transcript = api.fetch(video_id, languages=preferred)
     segments = [
         Segment(
             index=i + 1,
@@ -205,6 +316,7 @@ def _build_with_transcript_api(url: str, video_id: str) -> SourceBundle:
         source_value=url,
         segments=merged,
         youtube_id=video_id,
+        language=language,
     )
 
 

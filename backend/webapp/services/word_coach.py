@@ -10,7 +10,11 @@ from __future__ import annotations
 
 from prompts import WORD_COACH_SCHEMA
 
-MORPHEME_TYPES = ("prefix", "root", "suffix", "word")
+MORPHEME_TYPES = (
+    "prefix", "root", "suffix", "word",
+    # 韩语：词干、词尾 / 后缀、助词、汉字词素
+    "stem", "ending", "particle", "hanja",
+)
 COLLOCATION_CATEGORIES = ("verb", "noun", "adj_adv", "preposition", "phrase")
 EXAMPLE_SCENES = ("daily", "work", "academic")
 EXERCISE_TYPES = ("choose", "translate", "compare")
@@ -118,6 +122,8 @@ def normalize_word_coach(raw: dict, word: str) -> dict:
     result = {
         "schema": WORD_COACH_SCHEMA,
         "word": _s(raw.get("word")) or word,
+        # 韩语讲解：前端据此切换标签（词形拆解、音变、中译韩…）
+        **({"language": "ko", "lemma": _s(raw.get("lemma"))} if raw.get("language") == "ko" else {}),
         "basic_meaning": _s(raw.get("basic_meaning")),
         "contextual_meaning": _s(raw.get("contextual_meaning")),
         "recognition": {

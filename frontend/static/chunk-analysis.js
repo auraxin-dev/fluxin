@@ -18,6 +18,8 @@
     // Conversation Coach
     discourse_marker: '话语标记', filler: '填充词', hedge: '弱化表达', colloquial: '口语习惯表达',
     attitude: '语气态度', collocation: '固定搭配', phrasal_verb: '短语动词',
+    // 韩语课程
+    grammar_pattern: '语法句型', sentence_ending: '终结词尾 / 语气', particle: '助词用法', honorific: '敬语与语体',
     // Presentation Coach
     intro_topic: '介绍主题', intro_point: '引出观点', explain_concept: '解释概念',
     explain_mechanism: '解释原理', explain_reason: '解释原因', give_example: '举例说明',

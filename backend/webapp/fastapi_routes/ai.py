@@ -27,12 +27,16 @@ from prompts import (
     PRACTICE_EXAMPLE_PROMPT,
     WORD_COACH_PROMPT,
     WORD_EXERCISE_CHECK_PROMPT,
+    KO_CHUNK_ANALYSIS_PROMPT,
+    KO_WORD_COACH_PROMPT,
 )
 from starlette.concurrency import run_in_threadpool
 from webapp.runtime import ai_config
 from webapp.services import dicts as dict_service
 from webapp.services.word_coach import is_word_coach, normalize_word_coach
 from webapp.services.ai_json import json_completion_kwargs, parse_ai_json
+
+from webapp.services.language_support import adapt_prompt, request_language
 
 router = APIRouter()
 
@@ -63,13 +67,18 @@ async def analyze_word(request: Request):
     if not word:
         return JSONResponse({"error": "word required"}, status_code=400)
 
-    ecdict = await run_in_threadpool(dict_service.lookup_ecdict, word)
-    dict_meta = dict_service.format_ecdict_meta(dict_service.lookup_ecdict_meta(word))
-    prompt = WORD_COACH_PROMPT.format(
-        word=word,
-        sentence=sentence or "（无）",
-        ecdict=ecdict or "（未找到）",
-    )
+    if request_language(data, word) == "ko":
+        # 韩语：没有 ECDICT，用韩语单词教练提示词（结构相同，language=ko）
+        dict_meta = ""
+        prompt = KO_WORD_COACH_PROMPT.format(word=word, sentence=sentence or "（无）")
+    else:
+        ecdict = await run_in_threadpool(dict_service.lookup_ecdict, word)
+        dict_meta = dict_service.format_ecdict_meta(dict_service.lookup_ecdict_meta(word))
+        prompt = WORD_COACH_PROMPT.format(
+            word=word,
+            sentence=sentence or "（无）",
+            ecdict=ecdict or "（未找到）",
+        )
     try:
         resp = await run_in_threadpool(
             ai_config.client.chat.completions.create,
@@ -130,7 +139,7 @@ async def word_exercise_check(request: Request):
     if not user_answer:
         return JSONResponse({"error": "请先写下你的答案"}, status_code=400)
     options = data.get("options") if isinstance(data.get("options"), list) else []
-    prompt = WORD_EXERCISE_CHECK_PROMPT.format(
+    prompt = adapt_prompt(WORD_EXERCISE_CHECK_PROMPT, request_language(data, word, question)).format(
         word=word,
         exercise_type=str(data.get("type") or "translate")[:20],
         question=question[:1000],
@@ -178,7 +187,7 @@ async def gen_hint(request: Request):
         resp = await run_in_threadpool(
             ai_config.client.chat.completions.create,
             model=ai_config.AI_MODEL,
-            messages=[{"role": "user", "content": HINT_PROMPT.format(
+            messages=[{"role": "user", "content": adapt_prompt(HINT_PROMPT, request_language(data, english)).format(
                 english=english,
                 pattern_template=pattern_template or "无",
                 vocab=vocab or "无",
@@ -232,9 +241,10 @@ async def practice(request: Request):
         or data.get("showed_target")
         or data.get("showed_pattern")
     )
+    language = request_language(data, english, target, user_answer)
     try:
         if action == "example":
-            prompt = PRACTICE_EXAMPLE_PROMPT.format(
+            prompt = adapt_prompt(PRACTICE_EXAMPLE_PROMPT, language).format(
                 practice_type=practice_type,
                 target=target or "无",
                 meaning=str(data.get("meaning") or "无"),
@@ -243,7 +253,7 @@ async def practice(request: Request):
                 scenario_cn=hint_cn or "无",
             )
         else:
-            prompt = CORRECTION_PROMPT.format(
+            prompt = adapt_prompt(CORRECTION_PROMPT, language).format(
                 practice_type=practice_type,
                 target=target or "无",
                 meaning=str(data.get("meaning") or "无"),
@@ -894,8 +904,11 @@ async def oral_analysis(request: Request):
         # 旧版句式分析（无 schema）视为未缓存，点击时重新生成语块分析
         if cached_analysis.get("schema") in CHUNK_ANALYSIS_COMPATIBLE_SCHEMAS:
             return {**cached_analysis, "cached": True, "sentence_id": sentence_id}
+    chunk_prompt = (
+        KO_CHUNK_ANALYSIS_PROMPT if request_language(data, english) == "ko" else CHUNK_ANALYSIS_PROMPT
+    )
     completion_kwargs = _json_completion_kwargs(
-        CHUNK_ANALYSIS_PROMPT.format(english=english), temperature=0.3, max_tokens=4500,
+        chunk_prompt.format(english=english), temperature=0.3, max_tokens=4500,
     )
     try:
         resp = await run_in_threadpool(ai_config.client.chat.completions.create, **completion_kwargs)
@@ -971,7 +984,9 @@ async def listening_retell_analysis(request: Request):
                 model=ai_config.AI_MODEL,
                 messages=[{
                     "role": "user",
-                    "content": LISTENING_RETELL_PROMPT.format(
+                    "content": adapt_prompt(
+                        LISTENING_RETELL_PROMPT, request_language(data, english)
+                    ).format(
                         english=english,
                         retelling=retelling,
                     ),

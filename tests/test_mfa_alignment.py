@@ -247,3 +247,17 @@ def test_missing_alignment_keeps_subtitle_timing(tmp_path, monkeypatch):
     assert sentence["start_seconds"] == 2.0
     assert sentence["end_seconds"] == 3.5
     assert sentence["aligned_words"] == []
+
+
+def test_non_english_lesson_skips_word_alignment(monkeypatch):
+    from webapp.services import mfa_alignment
+
+    monkeypatch.setattr(mfa_alignment.db, "get_v2_lesson",
+                        lambda lesson_id: {"id": lesson_id, "source_type": "youtube", "language": "ko"})
+    spawned = []
+    monkeypatch.setattr(mfa_alignment.db, "spawn_with_db_context", lambda *a, **kw: spawned.append(a))
+
+    result = mfa_alignment.enqueue_lesson_alignment(5)
+
+    assert result["status"] == "unsupported"
+    assert spawned == []

@@ -14,7 +14,19 @@
     verb: '动词搭配', noun: '名词搭配', adj_adv: '形容词 / 副词搭配',
     preposition: '介词搭配', phrase: '固定表达',
   };
-  const MORPHEME_LABELS = {prefix: '前缀', root: '词根', suffix: '后缀', word: '组成词'};
+  const MORPHEME_LABELS = {
+    prefix: '前缀', root: '词根', suffix: '后缀', word: '组成词',
+    // 韩语
+    stem: '词干', ending: '词尾', particle: '助词', hanja: '汉字',
+  };
+  // 韩语讲解（data.language === 'ko'）沿用同一结构，只换掉英语专用的标签
+  const KO_CATEGORY_LABELS = {verb: '常搭配的动词', noun: '常搭配的名词', preposition: '助词搭配', phrase: '惯用表达'};
+  const KO_EXERCISE_LABELS = {translate: '中译韩'};
+  const HANGUL_RE = /[\uac00-\ud7a3\u1100-\u11ff\u3130-\u318f]/;
+
+  function isKo(data) { return Boolean(data && data.language === 'ko'); }
+
+  function speechLang(text) { return HANGUL_RE.test(String(text || '')) ? 'ko-KR' : 'en-US'; }
   const SCENE_LABELS = {daily: '日常生活', work: '学习 / 工作', academic: '学术 / 专业'};
   const EXERCISE_LABELS = {choose: '场景选择', translate: '中译英', compare: '搭配辨析'};
   const USAGE_LABELS = [
@@ -54,23 +66,30 @@
     const morphology = recognition.morphology || {};
     const pron = recognition.pronunciation || {};
     const parts = list(morphology.parts);
+    const ko = isKo(data);
     const morphHtml = `
-      <h5>词根词缀</h5>
+      <h5>${ko ? '词形拆解' : '词根词缀'}</h5>
       ${parts.length ? `<div class="wc-parts">${parts.map(part => `
         <span class="wc-part"><strong>${esc(part.part)}</strong><small>${esc(MORPHEME_LABELS[part.type] || part.type)}</small>${part.meaning ? `<em>${esc(part.meaning)}</em>` : ''}</span>`).join('<span class="wc-plus">+</span>')}</div>` : ''}
       ${field(parts.length ? '如何组合' : '说明', morphology.explanation)}
-      ${field('词源', morphology.etymology)}`;
-    const ipa = pron.ipa_us === pron.ipa_uk || !pron.ipa_uk
-      ? (pron.ipa_us ? `<span>${esc(pron.ipa_us)}</span>` : '')
-      : `<span>美 ${esc(pron.ipa_us)}</span><span>英 ${esc(pron.ipa_uk)}</span>`;
+      ${field(ko ? '词源 / 词类' : '词源', morphology.etymology)}`;
+    let ipa;
+    if (ko) {
+      // 韩语：ipa_us 存实际读音（韩文标音），ipa_uk 存罗马字
+      ipa = `${pron.ipa_us ? `<span>读音 ${esc(pron.ipa_us)}</span>` : ''}${pron.ipa_uk ? `<span>${esc(pron.ipa_uk)}</span>` : ''}`;
+    } else {
+      ipa = pron.ipa_us === pron.ipa_uk || !pron.ipa_uk
+        ? (pron.ipa_us ? `<span>${esc(pron.ipa_us)}</span>` : '')
+        : `<span>美 ${esc(pron.ipa_us)}</span><span>英 ${esc(pron.ipa_uk)}</span>`;
+    }
     const spelling = list(pron.spelling_to_sound);
     const pronHtml = `
-      <h5>自然拼读</h5>
-      <div class="wc-ipa">${ipa}${pron.syllables ? `<span>音节：${esc(pron.syllables)}</span>` : ''}${speakButton(data.word)}</div>
-      ${field('重音', pron.stress)}
-      ${spelling.length ? `<table class="wc-table"><thead><tr><th>字母</th><th>发音</th><th>说明</th></tr></thead><tbody>${spelling.map(row => `
+      <h5>${ko ? '发音与音变' : '自然拼读'}</h5>
+      <div class="wc-ipa">${ipa}${pron.syllables ? `<span>音节：${esc(pron.syllables)}</span>` : ''}${speakButton(ko ? (data.lemma || data.word) : data.word)}</div>
+      ${field(ko ? '音变规则' : '重音', pron.stress)}
+      ${spelling.length ? `<table class="wc-table"><thead><tr><th>${ko ? '拼写' : '字母'}</th><th>${ko ? '实际读音' : '发音'}</th><th>${ko ? '规则' : '说明'}</th></tr></thead><tbody>${spelling.map(row => `
         <tr><td><strong>${esc(row.letters)}</strong></td><td>${esc(row.sound)}</td><td>${esc(row.note)}</td></tr>`).join('')}</tbody></table>` : ''}
-      ${field('不规则之处', pron.irregular)}
+      ${field(ko ? '不规则活用' : '不规则之处', pron.irregular)}
       ${field('中文母语者易错', pron.pitfalls, 'wc-warn')}`;
     return morphHtml + pronHtml;
   }
@@ -93,7 +112,7 @@
     const groups = list(data.collocation_groups);
     if (!groups.length) return '';
     return groups.map(group => `
-      <h5>${esc(CATEGORY_LABELS[group.category] || group.category)}</h5>
+      <h5>${esc((isKo(data) && KO_CATEGORY_LABELS[group.category]) || CATEGORY_LABELS[group.category] || group.category)}</h5>
       <ul class="wc-collocations">${list(group.items).map(item => `
         <li><div><strong>${esc(item.phrase)}</strong> ${speakButton(item.phrase)}
           ${item.cn ? `<span class="wc-cn">${esc(item.cn)}</span>` : ''}</div>
@@ -138,7 +157,7 @@
       const payload = esc(encodeURIComponent(JSON.stringify({word: data.word, ...item})));
       const options = list(item.options);
       return `<div class="wc-exercise" data-wc-exercise="${payload}">
-        <div class="wc-exercise-q"><span class="wc-scene">${index + 1}. ${esc(EXERCISE_LABELS[item.type] || '练习')}</span>${esc(item.question)}</div>
+        <div class="wc-exercise-q"><span class="wc-scene">${index + 1}. ${esc((isKo(data) && KO_EXERCISE_LABELS[item.type]) || EXERCISE_LABELS[item.type] || '练习')}</span>${esc(item.question)}</div>
         ${options.length ? `<div class="wc-options">${options.map(option => `<button type="button" data-wc-option="${esc(option)}">${esc(option)}</button>`).join('')}</div>` : ''}
         <textarea class="wc-answer" rows="2" placeholder="${options.length ? '点选项或直接输入你的选择和理由…' : '写下你的英文句子…'}"></textarea>
         <div class="wc-exercise-actions">
@@ -155,10 +174,11 @@
     const head = `
       <div class="wc-head">
         ${data.basic_meaning || data.edited ? `<div class="wc-basic">${esc(data.basic_meaning || '')}${data.edited ? ' <span class="wc-edited">✎ 已编辑</span>' : ''}</div>` : ''}
+        ${isKo(data) && data.lemma && data.lemma !== data.word ? `<div class="wc-context"><span class="wc-label">原形</span>${esc(data.lemma)}</div>` : ''}
         ${data.contextual_meaning ? `<div class="wc-context"><span class="wc-label">在本句中</span>${esc(data.contextual_meaning)}</div>` : ''}
       </div>`;
     return `<div class="word-coach">${head}
-      ${section('recognition', '① 单词识别：词根词缀与发音', renderRecognition(data), false)}
+      ${section('recognition', isKo(data) ? '① 单词识别：词形拆解与发音' : '① 单词识别：词根词缀与发音', renderRecognition(data), false)}
       ${section('concept', '② 核心概念', renderConcept(data), true)}
       ${section('collocations', '③ 固定搭配与语块', renderCollocations(data), true)}
       ${section('sentence', '④ 句子构建', renderSentenceBuilding(data), false)}
@@ -211,7 +231,7 @@
     if (speak) {
       event.stopPropagation();
       const text = decodeURIComponent(speak.dataset.wcSpeak || '');
-      if (text && global.NaturalTTS) global.NaturalTTS.speak(text, {lang: 'en-US', rate: 0.95});
+      if (text && global.NaturalTTS) global.NaturalTTS.speak(text, {lang: speechLang(text), rate: 0.95});
       return;
     }
     const option = event.target.closest('[data-wc-option]');

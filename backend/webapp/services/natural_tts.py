@@ -20,6 +20,17 @@ from webapp.storage.lessons import OUTPUT_DIR
 
 ENGINE_VERSION = "edge-neural-v1"
 DEFAULT_VOICE = os.environ.get("TTS_VOICE", "en-US-AvaMultilingualNeural")
+# 韩语文本自动换用韩语声音（多语种英语声音读韩语口音很重）
+KOREAN_VOICE = os.environ.get("TTS_VOICE_KO", "ko-KR-SunHiNeural")
+
+
+def _voice_for(text: str, voice: str) -> str:
+    if voice == DEFAULT_VOICE:
+        from webapp.services.language_support import has_hangul
+
+        if has_hangul(text):
+            return KOREAN_VOICE
+    return voice
 DEFAULT_RATE = os.environ.get("TTS_RATE", "-5%")
 DEFAULT_PITCH = os.environ.get("TTS_PITCH", "+0Hz")
 CACHE_DIR = OUTPUT_DIR / "tts_cache" / ENGINE_VERSION
@@ -53,6 +64,7 @@ def is_current_tts_audio(
     rate: str = DEFAULT_RATE,
     pitch: str = DEFAULT_PITCH,
 ) -> bool:
+    voice = _voice_for(text, voice)
     if not audio_path.exists() or not _metadata_path(audio_path).exists():
         return False
     try:
@@ -158,6 +170,7 @@ def synthesize_natural_speech(
     if not normalized:
         raise ValueError("TTS text is empty")
     output_path = Path(output_path)
+    voice = _voice_for(normalized, voice)
     key = _audio_key(normalized, voice=voice, rate=rate, pitch=pitch)
     metadata = {"engine": ENGINE_VERSION, "voice": voice, "rate": rate, "pitch": pitch, "key": key}
     if is_current_tts_audio(output_path, normalized, voice=voice, rate=rate, pitch=pitch):
@@ -207,6 +220,7 @@ def synthesize_natural_speech_with_timestamps(
     if not normalized:
         raise ValueError("TTS text is empty")
     output_path = Path(output_path)
+    voice = _voice_for(normalized, voice)
     key = _audio_key(normalized, voice=voice, rate=rate, pitch=pitch)
     metadata = {"engine": ENGINE_VERSION, "voice": voice, "rate": rate, "pitch": pitch, "key": key}
     with _LOCKS_GUARD:

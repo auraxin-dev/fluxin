@@ -699,8 +699,8 @@
   <script src="/static/elt_credits.js?v=20260809-1"></script>
 <script>document.addEventListener("DOMContentLoaded",function(){if(window.eltCredits){eltCredits.annotate();}});</script>
 <script src="/static/natural-tts.js?v=20260809-1"></script>
-<script src="/static/word-coach.js?v=20261120-2"></script>
-<script src="/static/chunk-analysis.js?v=20261123-1"></script>
+<script src="/static/word-coach.js?v=20261221-ko"></script>
+<script src="/static/chunk-analysis.js?v=20261221-ko"></script>
 <script src="/static/analysis-editor.js?v=20261123-1"></script>
 <script src="/static/sentence-editor.js?v=20261126-1"></script>
   <script>
@@ -708,6 +708,21 @@
     const targetSentenceParam = new URLSearchParams(window.location.search).get('sentence_key');
     const targetSentenceKey = targetSentenceParam === null ? null : Number(targetSentenceParam);
     let intensiveDocument = {lesson: {}, sentences: []};
+    // 韩语课程：韩文语节（可夹带数字/字母，如 10년、vlog를）也是可点击的“词”
+    const KO_CHARS = '\\uac00-\\ud7a3\\u1100-\\u11ff\\u3130-\\u318f';
+    const HANGUL_RE = new RegExp(`[${KO_CHARS}]`);
+    const KOREAN_WORD_SOURCE = `[0-9A-Za-z]*[${KO_CHARS}][${KO_CHARS}0-9A-Za-z]*`;
+    const WORD_TOKEN_RE = new RegExp(`${KOREAN_WORD_SOURCE}|[A-Za-z]+(?:'[A-Za-z]+)?|[^A-Za-z0-9${KO_CHARS}]+|[0-9]+`, 'g');
+    const LOOKUP_WORD_RE = new RegExp(`${KOREAN_WORD_SOURCE}|[A-Za-z]+(?:'[A-Za-z]+)?`, 'g');
+    function isLookupWordToken(token) {
+      return /^[A-Za-z]/.test(token) || HANGUL_RE.test(token);
+    }
+    function isKoreanLesson() {
+      return intensiveDocument?.lesson?.language === 'ko';
+    }
+    function speechLang(text) {
+      return HANGUL_RE.test(String(text || '')) ? 'ko-KR' : 'en-US';
+    }
     let tagCatalog = {categories: [], tags: []};
     let activeMode = 'all';
     let searchQuery = '';
@@ -800,13 +815,19 @@
     }
 
     function sentenceFocusWords(sentence) {
-      return (Array.isArray(sentence.highlighted_words) ? sentence.highlighted_words : [])
+      let words = Array.isArray(sentence.highlighted_words) ? sentence.highlighted_words : [];
+      if (isKoreanLesson() && !words.length) {
+        // 韩语没有词表高亮：用 AI 推荐里出现在本句的词作为重点词
+        words = (String(sentence.text || '').toLowerCase().match(LOOKUP_WORD_RE) || [])
+          .filter(word => aiRecommendedWords.has(word));
+      }
+      return words
         .map(word => String(word).toLowerCase())
         .filter((word, index, words) => word && !knownWords.has(word) && words.indexOf(word) === index);
     }
 
     function sentencePlanningState(sentence) {
-      const tokens = String(sentence.text || '').toLowerCase().match(/[a-z]+(?:'[a-z]+)?/g) || [];
+      const tokens = String(sentence.text || '').toLowerCase().match(LOOKUP_WORD_RE) || [];
       return {
         sentenceRecommended: aiRecommendedSentences.has(Number(sentence.key)),
         wordRecommended: tokens.some(word => aiRecommendedWords.has(word)),
@@ -832,9 +853,9 @@
 
     function renderWords(text, key) {
       const highlighted = new Set(sentenceFocusWords(sentenceByKey(key) || {}));
-      const tokens = String(text || '').match(/[A-Za-z]+(?:'[A-Za-z]+)?|[^A-Za-z]+/g) || [];
+      const tokens = String(text || '').match(WORD_TOKEN_RE) || [];
       return tokens.map(token => {
-        if (!/^[A-Za-z]/.test(token)) return escapeHtml(token);
+        if (!isLookupWordToken(token)) return escapeHtml(token);
         const normalized = token.toLowerCase();
         return `<button class="word-token${highlighted.has(normalized) ? ' focus' : ''}" type="button" data-word="${escapeHtml(normalized)}" data-key="${key}">${escapeHtml(token)}</button>`;
       }).join('');
@@ -842,20 +863,20 @@
 
     function renderSentenceSummary(sentence) {
       const highlighted = new Set(sentenceFocusWords(sentence));
-      const tokens = String(sentence.text || '').match(/[A-Za-z]+(?:'[A-Za-z]+)?|[^A-Za-z]+/g) || [];
+      const tokens = String(sentence.text || '').match(WORD_TOKEN_RE) || [];
       return tokens.map(token => {
-        if (!/^[A-Za-z]/.test(token) || !highlighted.has(token.toLowerCase())) return escapeHtml(token);
+        if (!isLookupWordToken(token) || !highlighted.has(token.toLowerCase())) return escapeHtml(token);
         return `<mark>${escapeHtml(token)}</mark>`;
       }).join('');
     }
 
     function focusWords(text) {
-      const words = String(text || '').match(/[A-Za-z]+(?:'[A-Za-z]+)?/g) || [];
+      const words = String(text || '').match(LOOKUP_WORD_RE) || [];
       const unique = [];
       const seen = new Set();
       for (const word of words) {
         const normalized = word.toLowerCase();
-        if (FOCUS_WORD_STOPWORDS.has(normalized) || seen.has(normalized) || normalized.length < 3) continue;
+        if (FOCUS_WORD_STOPWORDS.has(normalized) || seen.has(normalized) || normalized.length < (HANGUL_RE.test(normalized) ? 2 : 3)) continue;
         seen.add(normalized);
         unique.push(word);
         if (unique.length >= 12) break;
@@ -968,7 +989,7 @@
             </div>
 
             <section class="v1-module" data-v1-module="pronunciation">
-              <div class="v1-module-head"><h3>① 音标行</h3><span class="v1-module-kicker">发音</span></div>
+              <div class="v1-module-head"><h3>${isKoreanLesson() ? '① 原声跟读' : '① 音标行'}</h3><span class="v1-module-kicker">发音</span></div>
               <div class="v1-module-body">
                 <div class="pronunciation-controls">
                   <button class="sentence-play" type="button" data-play-sentence="${sentence.key}">${hasOriginalMedia() ? '▶ 播放原声' : '▶ 播放本句'}</button>
@@ -976,7 +997,7 @@
                     ${[0.75, 1, 1.25, 2].map(value => `<button class="speed-button${speed === value ? ' active' : ''}" type="button" data-sentence-speed="${value}" data-key="${sentence.key}">${value}×</button>`).join('')}
                   </div>
                 </div>
-                <div class="pronunciation-output" data-pronunciation-output="${sentence.key}">${pronunciation ? renderPronunciationGuideData(pronunciation, sentence.text) : '正在载入基础规则音标…'}</div>
+                ${isKoreanLesson() ? '' : `<div class="pronunciation-output" data-pronunciation-output="${sentence.key}">${pronunciation ? renderPronunciationGuideData(pronunciation, sentence.text) : '正在载入基础规则音标…'}</div>`}
               </div>
             </section>
 
@@ -1002,7 +1023,7 @@
                 <div class="practice-hint${hint ? ' open' : ''}" data-practice-hint="${sentence.key}">${hint ? escapeHtml(hint) : ''}</div>
                 <div class="module-actions"><button type="button" data-generate-hint="${sentence.key}">💡 ${hint ? '换一换' : '生成中文提示'}</button></div>
                 <div class="practice-input-row">
-                  <textarea data-practice-input="${sentence.key}" placeholder="参考中文提示，尝试用英文表达；留空可直接生成范例。"></textarea>
+                  <textarea data-practice-input="${sentence.key}" placeholder="参考中文提示，尝试用${isKoreanLesson() ? '韩语' : '英文'}表达；留空可直接生成范例。"></textarea>
                   <button class="practice-mic" type="button" data-practice-mic="${sentence.key}" title="语音输入" aria-label="语音输入">🎤</button>
                   <button class="primary-action" type="button" data-submit-practice="${sentence.key}">批改 / 生成范例</button>
                 </div>
@@ -1351,6 +1372,7 @@
     }
 
     async function loadPronunciationGuide(key) {
+      if (isKoreanLesson()) return null;  // 音标/IPA 只适用于英语
       const sentence = sentenceByKey(key);
       const result = document.querySelector(`[data-pronunciation-output="${key}"]`);
       if (!sentence || !result) return null;
@@ -1532,7 +1554,7 @@
       const start = Number(sentence.start_seconds) || 0;
       const end = Number(sentence.end_seconds) || 0;
       if (await playIntensiveOriginalRange(start, end, rate)) return;
-      NaturalTTS.speak(sentence.text, {lang:'en-US', rate:Math.max(.6, Math.min(1.3, rate))});
+      NaturalTTS.speak(sentence.text, {lang:speechLang(sentence.text), rate:Math.max(.6, Math.min(1.3, rate))});
     }
 
     // ── 自动播放（按当前筛选的句子列表顺序）─────────────
@@ -1624,20 +1646,23 @@
       const onDone = () => { clearTimeout(watchdog); advance(); };
       stopIntensivePlayback();
       if (await playIntensiveOriginalRange(start, end, rate, onDone)) return;
-      NaturalTTS.speak(sentence.text, {lang:'en-US', rate:Math.max(.6, Math.min(1.3, rate)), onEnd:onDone});
+      NaturalTTS.speak(sentence.text, {lang:speechLang(sentence.text), rate:Math.max(.6, Math.min(1.3, rate)), onEnd:onDone});
     }
 
     function speakIntensiveWordFallback(word) {
       if (!window.NaturalTTS || !word) return;
       stopIntensivePlayback();
       activeWordUtterance = NaturalTTS.speak(word, {
-        lang:'en-US', rate:0.88, delay:80,
+        lang:speechLang(word), rate:0.88, delay:80,
         onEnd:() => { activeWordUtterance = null; },
       });
     }
 
     function playIntensiveWord(word) {
-      const normalized = String(word || '').toLowerCase().replace(/[^a-z0-9'-]/g, '');
+      const lower = String(word || '').toLowerCase();
+      const normalized = HANGUL_RE.test(lower)
+        ? (lower.match(LOOKUP_WORD_RE) || []).join(' ')
+        : lower.replace(/[^a-z0-9'-]/g, '');
       speakIntensiveWordFallback(normalized);
     }
 
@@ -1998,9 +2023,9 @@
     }
 
     function linkifyEnglish(text, key) {
-      const tokens = String(text || '').match(/[A-Za-z]+(?:'[A-Za-z]+)?|[^A-Za-z]+/g) || [];
+      const tokens = String(text || '').match(WORD_TOKEN_RE) || [];
       return tokens.map(token => {
-        if (!/^[A-Za-z]/.test(token)) return escapeHtml(token);
+        if (!isLookupWordToken(token)) return escapeHtml(token);
         const normalized = token.toLowerCase();
         return `<button class="word-token" type="button" data-word="${escapeHtml(normalized)}" data-key="${key}">${escapeHtml(token)}</button>`;
       }).join('');
@@ -2273,7 +2298,7 @@
     function speakIntensiveExample(encodedText) {
       const text = decodeURIComponent(encodedText || '');
       if (!text) return;
-      NaturalTTS.speak(text, {lang:'en-US', rate:1});
+      NaturalTTS.speak(text, {lang:speechLang(text), rate:1});
     }
 
     async function saveIntensiveExample(button, encodedText) {

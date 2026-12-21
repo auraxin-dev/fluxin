@@ -16,6 +16,9 @@ from starlette.concurrency import run_in_threadpool
 import db
 from prompts import LESSON_AI_RECOMMENDATION_PROMPT, PATTERN_EXTRACTION_PROMPT, PATTERN_SCENARIO_PROMPT
 from webapp.runtime import ai_config
+from webapp.services.language_support import (
+    KOREAN_WORD_RE, adapt_prompt, has_hangul, lesson_language,
+)
 from webapp.runtime import credit_meter
 from webapp.runtime.access import is_admin_request, multiuser_enabled, require_admin
 
@@ -193,6 +196,9 @@ class SentencePatternScenarioBody(BaseModel):
 
 
 def _normalize_word_for_lesson(word: str) -> str:
+    if has_hangul(word):
+        match = KOREAN_WORD_RE.search(word or "")
+        return match.group(0).lower() if match else ""
     return re.sub(r"[^a-zA-Z']", "", word or "").lower().strip("'")
 
 
@@ -829,6 +835,7 @@ def _validate_lesson_recs(result: dict, sentences: list[dict]) -> dict:
     token_set = set()
     for text in text_by_key.values():
         token_set.update(_WORD_TOKEN_RE.findall(text.lower()))
+        token_set.update(KOREAN_WORD_RE.findall(text.lower()))
 
     words: list[dict] = []
     seen_words: set[str] = set()
@@ -836,8 +843,9 @@ def _validate_lesson_recs(result: dict, sentences: list[dict]) -> dict:
         if not isinstance(item, dict):
             continue
         word = _clean_rec_text(item.get("word"), 40).lower()
-        if (not re.fullmatch(r"[a-z]+(?:'[a-z]+)?", word)
-                or len(word) < 3 or word in seen_words or word not in token_set):
+        korean = bool(KOREAN_WORD_RE.fullmatch(word))
+        if (not (korean or re.fullmatch(r"[a-z]+(?:'[a-z]+)?", word))
+                or len(word) < (2 if korean else 3) or word in seen_words or word not in token_set):
             continue
         seen_words.add(word)
         words.append({"word": word, "reason": _clean_rec_text(item.get("reason"), 120)})
@@ -905,7 +913,9 @@ def refresh_lesson_ai_recommendations(lesson_id: int, request: Request,
         return replay
     try:
         title, sentences = _lesson_rec_context(lesson_id)
-        prompt = LESSON_AI_RECOMMENDATION_PROMPT.format(
+        prompt = adapt_prompt(
+            LESSON_AI_RECOMMENDATION_PROMPT, lesson_language(db.get_v2_lesson(lesson_id))
+        ).format(
             lesson_title=title or f"课程 {lesson_id}",
             sentences_json=json.dumps(sentences, ensure_ascii=False),
         )
@@ -1837,16 +1847,21 @@ def save_word(lesson_id: int, body: WordSaveBody):
     return {"ok": True, "word": word, "saved": True, "count": count, "is_new": is_new, "meaning": meaning}
 
 
+def _saved_word_key(word: str) -> str:
+    """生词本里这个词的键：词组原样，韩语按原形，英语按查词规范形。"""
+    if " " in word.strip():
+        return db.normalize_vocab_target(word, target_type="phrase")
+    if has_hangul(word):
+        return db.normalize_vocab_target(word, lemma=lookup_word_meaning(word).get("lemma", ""))
+    return lookup_word_meaning(word)["word"]
+
+
 @router.delete("/{lesson_id}/word/{word}")
 def delete_saved_word(lesson_id: int, word: str):
     lesson = db.get_v2_lesson(lesson_id)
     if not lesson:
         raise HTTPException(status_code=404, detail="Lesson not found")
-    normalized = (
-        db.normalize_vocab_target(word, target_type="phrase")
-        if " " in word.strip()
-        else lookup_word_meaning(word)["word"]
-    )
+    normalized = _saved_word_key(word)
     deleted = db.delete_v2_lesson_word(lesson_id, normalized) if normalized else False
     if normalized:
         db.hide_v2_lesson_word(lesson_id, normalized)
@@ -1860,11 +1875,7 @@ def master_lesson_word(lesson_id: int, word: str):
     lesson = db.get_v2_lesson(lesson_id)
     if not lesson:
         raise HTTPException(status_code=404, detail="Lesson not found")
-    normalized = (
-        db.normalize_vocab_target(word, target_type="phrase")
-        if " " in word.strip()
-        else lookup_word_meaning(word)["word"]
-    )
+    normalized = _saved_word_key(word)
     if not normalized:
         raise HTTPException(status_code=400, detail="Invalid word")
 

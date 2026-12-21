@@ -309,6 +309,20 @@ def _get_ipa(word: str) -> str:
 
 
 def lookup_word_meaning(word: str, *, allow_external_fallback: bool = False) -> dict:
+    from webapp.services.language_support import has_hangul
+
+    if has_hangul(word):
+        # 韩语没有本地词典：直接走 AI 查原形和义项（不受英语词典流程影响）
+        from webapp.services.korean_words import lookup_korean_word
+
+        try:
+            return lookup_korean_word(word)
+        except Exception:
+            from webapp.services.korean_words import normalize_korean_word
+
+            surface = normalize_korean_word(word)
+            return {"word": surface, "lemma": surface, "meaning": "", "phonetic": "",
+                    "found": False, "language": "ko"}
     surface = re.sub(r"[^a-zA-Z'-]", "", word or "").lower().strip("'-")
     normalized = surface.replace("-", "")
     if not normalized:

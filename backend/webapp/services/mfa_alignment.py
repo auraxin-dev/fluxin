@@ -157,6 +157,10 @@ def get_alignment_status(lesson_id: int) -> dict:
     }
 
 
+def alignment_supported(lesson: dict) -> bool:
+    return str(lesson.get("language") or "en") == "en"
+
+
 def mfa_available() -> bool:
     return bool(_mfa_command())
 
@@ -168,6 +172,15 @@ def enqueue_lesson_alignment(lesson_id: int, *, force: bool = False) -> dict:
         raise ValueError("Lesson not found")
     if not _is_media_lesson(lesson):
         raise ValueError("MFA alignment is only available for media lessons")
+    if not alignment_supported(lesson):
+        # MFA 声学模型和 whisper 对齐都按英语跑，非英语课程直接跳过
+        return {
+            "lesson_id": lesson_id,
+            "status": "unsupported",
+            "error": "Word alignment is only available for English lessons",
+            "updated_at": "",
+            "mfa_available": mfa_available(),
+        }
     if load_lesson_alignment(lesson_id) and not force:
         return get_alignment_status(lesson_id)
     # 进行中集合按 (用户 scope, lesson_id)：不同用户相同 lesson_id 可同时排队
@@ -223,6 +236,8 @@ def run_lesson_alignment(lesson_id: int, *, force: bool = False) -> dict:
     lesson = db.get_v2_lesson(lesson_id)
     if not lesson:
         raise ValueError("Lesson not found")
+    if not alignment_supported(lesson):
+        raise ValueError("Word alignment is only available for English lessons")
     status_path = _status_path(lesson_id)
     try:
         _write_json(

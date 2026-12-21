@@ -6,6 +6,7 @@ from pydantic import BaseModel
 
 import db
 from prompts import LESSON_RAG_SYSTEM_PROMPT
+from webapp.services.language_support import lesson_language
 from webapp.runtime import ai_config
 from webapp.runtime import credit_meter
 from webapp.services import lesson_retrieval
@@ -122,12 +123,18 @@ def chat(body: ChatBody, request: Request):
         usage_acc = {"model": ai_config.AI_MODEL, "input_tokens": 0,
                      "output_tokens": 0, "ai_calls": 0}
 
+        system_prompt = LESSON_RAG_SYSTEM_PROMPT
+        if lesson_language(lesson) == "ko":
+            system_prompt = system_prompt.replace("你是英语学习助手", "你是韩语学习助手") + (
+                "5. 本课是韩语材料：引用原文时保留韩语，讲解用中文。\n"
+            )
+
         def call_ai(kind: str, content: str) -> str:
             resp = ai_config.client.chat.completions.create(
                 model=ai_config.AI_MODEL,
                 timeout=45,
                 messages=[
-                    {"role": "system", "content": LESSON_RAG_SYSTEM_PROMPT},
+                    {"role": "system", "content": system_prompt},
                     {"role": "user", "content": content},
                 ],
             )

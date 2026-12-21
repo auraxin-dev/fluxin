@@ -195,6 +195,7 @@ def init_db(path: Path | None = None):
                     created_at      TEXT NOT NULL DEFAULT '',
                     updated_at      TEXT NOT NULL DEFAULT '',
                     archived        INTEGER NOT NULL DEFAULT 0,
+                    language        TEXT NOT NULL DEFAULT 'en',
                     UNIQUE(source_type, source_url)
                 );
 
@@ -720,6 +721,8 @@ def init_db(path: Path | None = None):
                 "ALTER TABLE v2_lessons ADD COLUMN translation_error TEXT NOT NULL DEFAULT ''",
                 "ALTER TABLE v2_lessons ADD COLUMN archived INTEGER NOT NULL DEFAULT 0",
                 "ALTER TABLE v2_lessons ADD COLUMN tags TEXT NOT NULL DEFAULT ''",
+                # 课程学习语言（en / ko）：决定字幕语种、翻译方向和哪些英语专用功能可用
+                "ALTER TABLE v2_lessons ADD COLUMN language TEXT NOT NULL DEFAULT 'en'",
                 "ALTER TABLE v2_sentences ADD COLUMN last_reviewed_at TEXT NOT NULL DEFAULT ''",
                 "ALTER TABLE v2_sentences ADD COLUMN next_review TEXT NOT NULL DEFAULT ''",
                 "ALTER TABLE v2_sentences ADD COLUMN phonetics_source TEXT NOT NULL DEFAULT ''",
@@ -862,6 +865,17 @@ def get_all_words() -> dict:
     }
 
 
+_HANGUL_RE = re.compile("[\uac00-\ud7a3\u1100-\u11ff\u3130-\u318f]")
+_KOREAN_TOKEN_RE = re.compile("[\uac00-\ud7a3\u1100-\u11ff\u3130-\u318fa-z0-9]+")
+
+
+def _korean_stem(word: str) -> str:
+    """用言原形取词干：포기하다 → 포기（하다 常缩成 했/해），예쁘다 → 예쁘；其他词原样返回。"""
+    if word.endswith("하다") and len(word) >= 4:
+        return word[:-2]
+    return word[:-1] if word.endswith("다") and len(word) >= 2 else word
+
+
 def normalize_vocab_target(
     target: str,
     *,
@@ -874,7 +888,11 @@ def normalize_vocab_target(
     source = lemma if kind == "word" and str(lemma or "").strip() else target
     normalized = " ".join(str(source or "").replace("’", "'").lower().split())
     if kind == "word":
-        normalized = re.sub(r"[^a-z'-]", "", normalized).strip("'-")
+        # 韩语词（含韩文字母）保留韩文和夹带的数字/字母；英语只留字母、撇号和连字符
+        if _HANGUL_RE.search(normalized):
+            normalized = "".join(_KOREAN_TOKEN_RE.findall(normalized))
+        else:
+            normalized = re.sub(r"[^a-z'-]", "", normalized).strip("'-")
     if not normalized:
         raise ValueError("word required")
     return normalized
@@ -1313,6 +1331,10 @@ def sentence_contains_word(sentence: str, word: str) -> bool:
         return False
     if " " in w:
         return w in text
+    if _HANGUL_RE.search(w):
+        # 韩语：语节带助词/词尾，做子串匹配；用言原形（-다）去掉 다 用词干匹配
+        stem = _korean_stem(w)
+        return w in text or (len(stem) >= 2 and stem in text)
     tokens = re.findall(r"[a-z]+(?:'[a-z]+)?", text)
     if w in tokens:
         return True
@@ -1327,7 +1349,10 @@ def find_v2_sentence_containing(word: str) -> str | None:
     w = (word or "").strip().lower()
     if not w:
         return None
-    needle = w if " " in w or len(w) < 5 else w[: max(4, len(w) - 2)]
+    if _HANGUL_RE.search(w):
+        needle = _korean_stem(w) if len(_korean_stem(w)) >= 2 else w
+    else:
+        needle = w if " " in w or len(w) < 5 else w[: max(4, len(w) - 2)]
     with _db() as conn:
         rows = conn.execute(
             "SELECT text FROM v2_sentences WHERE lower(text) LIKE ? ORDER BY length(text) LIMIT 50",
@@ -3028,7 +3053,8 @@ def update_v2_lesson_metadata(lesson_id: int, *, title: str | None = None,
                               media_url: str | None = None,
                               media_kind: str | None = None,
                               source_type: str | None = None,
-                              lesson_mode: str | None = None) -> None:
+                              lesson_mode: str | None = None,
+                              language: str | None = None) -> None:
     now = _now_iso()
     sets = ["updated_at = ?"]
     params: list = [now]
@@ -3050,6 +3076,9 @@ def update_v2_lesson_metadata(lesson_id: int, *, title: str | None = None,
     if lesson_mode is not None:
         sets.append("lesson_mode = ?")
         params.append(lesson_mode)
+    if language is not None:
+        sets.append("language = ?")
+        params.append(language)
     params.append(lesson_id)
     with _db() as conn:
         conn.execute(

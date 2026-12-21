@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import html
 import json
 import re
 from pathlib import Path
@@ -36,8 +37,7 @@ def parse_subtitle_file(path: Path, debug_dir: Path | None = None) -> list[Segme
                 continue
             if "-->" in raw_line:
                 break
-            cue_line = re.sub(r"<[^>]+>", "", raw_line).strip()
-            cue_line = re.sub(r"&nbsp;", " ", cue_line)
+            cue_line = _clean_cue_line(raw_line)
             if cue_line and not cue_line.startswith("NOTE"):
                 payload.append(cue_line)
             index += 1
@@ -67,6 +67,22 @@ def parse_subtitle_file(path: Path, debug_dir: Path | None = None) -> list[Segme
                     [{"i": s.index, "text": s.text, "start": s.start, "end": s.end} for s in sentences])
 
     return sentences
+
+
+# 自动字幕里的声音标签：[Music] [Applause] [음악] [박수] [웃음] …
+_SOUND_TAG = re.compile(r"\[[^\]]{1,20}\]")
+# 说话人切换标记 ">>"（VTT 里是 &gt;&gt;）
+_SPEAKER_MARK = re.compile(r"(^|\s)>>+\s*")
+# 去重比较用的"词"：英文单词或韩文等任意文字（\w 支持 Unicode）
+_WORD = re.compile(r"[\w']+")
+
+
+def _clean_cue_line(raw_line: str) -> str:
+    line = re.sub(r"<[^>]+>", "", raw_line)
+    line = html.unescape(line).replace("\u00a0", " ")
+    line = _SOUND_TAG.sub(" ", line)
+    line = _SPEAKER_MARK.sub(" ", line)
+    return re.sub(r"\s+", " ", line).strip()
 
 
 def _dedup_cue_lines(raw_cues: list[tuple[float, float, list[str]]]) -> list[tuple[float, float, str]]:
@@ -124,10 +140,10 @@ def _dedup_rolling_cues(cues: list[tuple[float, float, str]]) -> list[tuple[floa
     MIN_REMAIN = 3  # minimum words that must remain after strip
 
     result: list[tuple[float, float, str]] = [collapsed[0]]
-    prev_words = re.findall(r"[A-Za-z0-9']+", collapsed[0][2].lower())
+    prev_words = _WORD.findall(collapsed[0][2].lower())
 
     for cur_start, cur_end, cur_text in collapsed[1:]:
-        cur_words = re.findall(r"[A-Za-z0-9']+", cur_text.lower())
+        cur_words = _WORD.findall(cur_text.lower())
         cur_orig = cur_text.split()
         stripped = cur_text
 
@@ -151,7 +167,7 @@ def _dedup_rolling_cues(cues: list[tuple[float, float, str]]) -> list[tuple[floa
 
         if stripped.strip():
             result.append((cur_start, cur_end, stripped))
-            prev_words = re.findall(r"[A-Za-z0-9']+", stripped.lower())
+            prev_words = _WORD.findall(stripped.lower())
         else:
             prev_words = cur_words
 

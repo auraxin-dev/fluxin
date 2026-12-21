@@ -9,6 +9,7 @@ from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from prompts import RECALL_QUESTIONS_PROMPT
+from webapp.services.language_support import adapt_prompt, detect_text_language
 from starlette.concurrency import run_in_threadpool
 from webapp.runtime import ai_config
 from webapp.services.ai_json import json_completion_kwargs, parse_ai_json
@@ -81,7 +82,7 @@ async def ai_questions(body: AiQuestionsBody):
         _word_summary(word, db.get_word_analysis_raw(word))
         for word in words
     ]
-    prompt = RECALL_QUESTIONS_PROMPT.format(words_json=json.dumps(summaries, ensure_ascii=False, indent=1))
+    prompt = adapt_prompt(RECALL_QUESTIONS_PROMPT, detect_text_language(*words)).format(words_json=json.dumps(summaries, ensure_ascii=False, indent=1))
     try:
         resp = await run_in_threadpool(
             ai_config.client.chat.completions.create,

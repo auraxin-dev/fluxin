@@ -158,7 +158,7 @@ def _translate_with_cloud_ai(text: str) -> str:
                 response = client.chat.completions.create(
                     model=model,
                     messages=[
-                        {"role": "system", "content": "You are a precise English-to-Chinese translator."},
+                        {"role": "system", "content": "You are a precise translator into Simplified Chinese."},
                         {"role": "user", "content": _PROMPT_EN_ZH.format(text=text.strip())},
                     ],
                     temperature=0.1,

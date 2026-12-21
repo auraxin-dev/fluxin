@@ -9,9 +9,10 @@ import re
 import threading
 from collections import OrderedDict
 
-from prompts import WORD_CONTEXT_MEANING_PROMPT
+from prompts import KO_WORD_CONTEXT_MEANING_PROMPT, WORD_CONTEXT_MEANING_PROMPT
 from webapp.runtime import ai_config, credit_meter
 from webapp.services.ai_json import json_completion_kwargs, parse_ai_json
+from webapp.services.language_support import has_hangul
 
 _MAX_SENTENCE_CHARS = 400
 _CACHE_LIMIT = 512
@@ -48,19 +49,27 @@ def lookup_context_meaning(word: str, sentence: str) -> dict:
             return dict(_CACHE[key])
     if not context_meaning_available():
         return empty
-    prompt = WORD_CONTEXT_MEANING_PROMPT.format(word=word, sentence=sentence)
+    korean = has_hangul(word)
+    template = KO_WORD_CONTEXT_MEANING_PROMPT if korean else WORD_CONTEXT_MEANING_PROMPT
+    prompt = template.format(word=word, sentence=sentence)
     response = ai_config.client.chat.completions.create(
-        **json_completion_kwargs(prompt, temperature=0.1, max_tokens=160),
+        **json_completion_kwargs(prompt, temperature=0.1, max_tokens=220 if korean else 160),
     )
     payload = parse_ai_json(response.choices[0])
     meaning = _clean(payload.get("meaning"), 40)
     if not _CJK_RE.search(meaning):
         return empty
     pos = _clean(payload.get("pos"), 8).lower()
+    if korean:
+        from webapp.services.korean_words import KO_POS
+
+        pos_ok = pos in KO_POS
+    else:
+        pos_ok = pos in _POS_ALLOWED
     result = {
         "meaning": meaning,
-        "pos": pos if pos in _POS_ALLOWED else "",
-        "note": _clean(payload.get("note"), 60),
+        "pos": pos if pos_ok else "",
+        "note": _clean(payload.get("note"), 80 if korean else 60),
     }
     with _CACHE_LOCK:
         _CACHE[key] = result

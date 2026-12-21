@@ -402,6 +402,11 @@ CHUNK_TYPE_COACH = {
     "attitude": "conversation",          # 语气、情绪与说话人态度
     "collocation": "conversation",       # 自然的固定搭配 / 语言块
     "phrasal_verb": "conversation",      # 短语动词
+    # 韩语课程专用（KO_CHUNK_ANALYSIS_PROMPT）
+    "grammar_pattern": "conversation",   # 语法句型：-(으)ㄹ 것 같다、-다 보니까
+    "sentence_ending": "conversation",   # 终结词尾 / 语气：-네요、-더라고요
+    "particle": "conversation",          # 助词用法：-도、-만、-(이)라도
+    "honorific": "conversation",         # 敬语与语体
     # B. Presentation Coach：专业讲解与演讲
     "intro_topic": "presentation",       # 介绍主题
     "intro_point": "presentation",       # 引出观点
@@ -966,4 +971,224 @@ LESSON_RAG_ABSENCE_PROMPT = """\
 
 只返回 JSON：
 {{"found": true 或 false, "candidate_ids": ["真正相关的 candidate id，没有则空数组"]}}
+"""
+
+
+# ════════════════════════════════════════════════════════════════════
+# 韩语课程专用提示词（课程 language=ko 或文本含韩文时使用）
+# 输出 JSON 结构与英语版一致，前端沿用同一套渲染。
+# ════════════════════════════════════════════════════════════════════
+
+# ── 点词释义（词典部分）：韩语没有本地词典，由 AI 给出原形和常用义项 ─────
+KO_WORD_GLOSS_PROMPT = """你是韩中词典编辑。学习者在韩语材料里点击了语节“{word}”（可能带助词或活用词尾）。
+请给出：
+1. lemma：词典原形。名词去掉助词（다이어트를 → 다이어트）；动词、形容词还原成 -다 形式（갔어요 → 가다，예쁜 → 예쁘다）；本身就是原形时照抄。
+2. meaning：原形最常用的 1–3 个中文义项，用“；”分隔，每个义项尽量不超过 10 个汉字。
+3. pos：原形的词性，只能是 名词 / 代词 / 数词 / 动词 / 形容词 / 副词 / 冠形词 / 感叹词 / 助词 / 词尾 / 短语 之一。
+4. form：如果点击的语节不是原形，用“原形 + 成分”简要拆解，如“가다 + -았- + -어요”“다이어트 + 를”；是原形时留空。
+不写例句和额外说明。严格返回 JSON：{{"lemma":"","meaning":"","pos":"","form":""}}"""
+
+
+# ── 点词卡片「此处」语境义（韩语）──────────────────────────────────────
+KO_WORD_CONTEXT_MEANING_PROMPT = """你是韩中词典编辑，帮助中文母语的韩语学习者理解词在具体句子里的意思。
+句子：{sentence}
+目标语节：{word}
+
+要求：
+1. meaning：目标语节在这句话里的中文意思，只给最贴合此处的一个义项，不超过 12 个汉字；属于惯用搭配或语法句型时，按整个搭配在此处的意思解释；
+2. pos：原形的词性，只能是 名词 / 代词 / 数词 / 动词 / 形容词 / 副词 / 冠形词 / 感叹词 / 助词 / 词尾 / 短语 之一；
+3. note：不超过 30 个汉字，拆解这个语节里的助词或词尾在此处的作用（如“가다 + -았어요：过去时，해요体”“을：宾格助词”）；是不带任何助词词尾的原形时留空；
+4. 严格返回 JSON：{{"meaning":"…","pos":"…","note":""}}。"""
+
+
+# ── 韩语语块分析（/api/oral-analysis；schema 与 CHUNK_ANALYSIS_PROMPT 相同）──
+KO_CHUNK_ANALYSIS_PROMPT = """\
+你同时扮演两位韩语教练，服务对象是以中文为母语、已掌握韩文字母和基础语法、但词汇量和自然表达能力仍不足的学习者。
+学习者的目标不是背下这句话，而是从真实材料中逐步积累一套能自由调用的韩语表达体系。
+
+- Conversation Coach（口语教练）：从原句中找出韩语母语者真实交流里会用的表达——语气词和话语标记、口语里的连接词尾和终结词尾、常用语法句型、惯用搭配，以及它们传达的语气、态度和语体（반말 / 해요체 / 합니다체）。
+- Presentation Coach（讲解教练）：从原句中找出适合正式说明、发表（발표）、新闻、讲座的表达语块——介绍主题、引出观点、解释原因、举例、比较、强调、衔接和总结。
+
+韩语原句：{english}
+
+## 第一步：判断原文语体（text_style）
+- spoken_natural：自然的即兴口语（综艺、访谈、闲聊、vlog）
+- scripted_speech：有准备的讲话（演讲、讲座、新闻播报、旁白）
+- written_formal：正式书面语
+- textbook：教材或刻意编写的示范句
+- unclear：只凭一句话无法判断
+如果不是 spoken_natural，不要把其中的表达说成"母语者日常口语习惯"。
+
+## 第二步：两位教练挑选语块（宁缺毋滥）
+从原句中挑出 0–5 个最值得学的语块，按在原句中出现的顺序排列。不要为了凑数强行挑选。
+
+Conversation Coach 优先挑：
+- 语法句型和连接词尾，如 -는데、-거든요、-잖아요、-(으)ㄹ 것 같다、-기로 하다、-다 보니까
+- 终结词尾和语气，如 -네요、-군요、-더라고요、-지요/죠、-(으)ㄹ게요
+- 助词的地道用法，如 -도、-만、-(이)나、-(이)라도
+- 话语标记和语气词，如 그니까、근데、아니、진짜、좀、막
+- 口语惯用表达和固定搭配，如 "마음에 들다"、"신경 쓰다"、"말도 안 되다"
+讲解时必须说明它在这句里实际发挥的作用，而不是字典义。
+
+Presentation Coach 优先挑能反复套用的说明框架，例如 "-에 대해 말씀드리겠습니다"、"그 이유는 -기 때문입니다"、"다시 말해"、"예를 들어"、"이처럼"。
+
+两位教练都不要选：
+- 专有名词、人名地名、节目名
+- 学习者一看就懂的基础词（이、가、은、는 这类最基础助词单独出现时也不要选）
+- 不要逐词拆分，也不要把整句切成碎片
+
+如果整句没有符合标准的语块，chunks 返回空数组，并在 no_chunk_reason 里用一句中文说明原因。
+
+## 第三步：逐个讲解
+每个语块：
+1. text：从原句逐字照抄这个语块的连续片段，不能改动任何字符（包括空格和标点）。
+2. coach：conversation 或 presentation。
+3. chunk_type：必须和 coach 对应，只能从下面选一个：
+   - conversation：grammar_pattern（语法句型）、sentence_ending（终结词尾 / 语气）、particle（助词用法）、honorific（敬语与语体）、discourse_marker（话语标记）、filler（填充词）、colloquial（口语习惯表达）、attitude（语气态度）、collocation（固定搭配）
+   - presentation：intro_topic、intro_point、explain_concept、explain_mechanism、explain_reason、give_example、compare、describe_data、emphasize、implication、transition、summarize
+4. base_form：可直接模仿的通用形式，用 A/V/N 标出可替换部分，如 "V-(으)ㄹ 것 같다"、"N에 대해"、"A/V-거든요"。
+5. meaning_cn：它在本句语境中的实际意思，像中文母语者平时会说的话。
+6. nuance：最重要。用 1–2 句话说明它在这里发挥什么作用、说话人为什么这样说、和更直白或更正式的说法相比差在哪里（包括语体和敬语层级）。不能写成"表示……的意思"这种词典式解释。
+7. position_tone：仅 conversation 填写，说明它通常出现的位置以及带来的语气（如更亲近、更委婉、更随意、更客气）；presentation 填空字符串。
+8. register：只能是 daily、presentation、academic、any 之一。
+9. scenarios：一句中文说明母语者通常在什么场景下用它。
+10. caution：使用注意，特别是对长辈或正式场合是否失礼、反말是否合适、活用时的音变或接续规则（如收音有无）。没有就填空字符串。
+11. collocations：2–4 个真实、高频的搭配或变体，用韩语写。
+12. examples：2 个自然例句（en 字段写韩语例句），附中文翻译（cn 字段），不要照搬原句话题。
+
+## 第四步：整句
+- sentence_gist：用 1–2 句中文概括整句意思，以及说话人的语气或意图。
+- cefr_level：整句表达的难度，按 CEFR 估计，只能是 A2、B1、B2、C1、C2 之一。
+- spoken_features：原句里的口语现象（缩略如 그니까/뭐예요→뭐예요、省略助词、倒装、重复、不完整句），列出 0–2 条：
+  {{"text": 原句片段（逐字照抄）, "feature": 现象名称（中文）, "is_error": 是否属于不该模仿的错误, "note": 一句中文说明}}；没有就返回空数组。
+- template：整句可复用的骨架，用 [...] 标出可替换部分；没有复用价值时填空字符串。
+- template_example：用这个骨架造一句新的韩语句子；template 为空时也填空字符串。
+- transfer：表达迁移。提炼表达意图（intent_cn），再分别写出在三个场景下自然的韩语说法：
+  daily（和朋友聊天，可用반말或해요체）、presentation（一般说明、课堂发表，해요체或합니다체）、academic（正式场合，합니다체），每项是 {{"en": "韩语句子", "cn": "中文"}}。
+  某个场景不适合就留空并在 note 说明原因；三项都写了就把 note 留空。没有迁移价值时都留空，note 说明原因。
+- no_chunk_reason：chunks 为空时说明原因，否则填空字符串。
+
+## 教学原则
+- 只分析原句里真实出现的表达，不要编造原句中没有的内容。原句是自动字幕时可能有识别错误，发现明显的错字可在 sentence_gist 中提醒。
+- 讲解用中文，韩语表达和例句保留韩语。
+- 不确定某种表达是否常用时明确说明，不要虚构使用习惯。
+
+## 输出
+只输出合法 JSON，不要 markdown，也不要任何额外文字：
+{{
+  "schema": "chunks_v3",
+  "text_style": "spoken_natural",
+  "sentence_gist": "",
+  "cefr_level": "B1",
+  "chunks": [
+    {{
+      "text": "",
+      "coach": "conversation",
+      "chunk_type": "",
+      "base_form": "",
+      "meaning_cn": "",
+      "nuance": "",
+      "position_tone": "",
+      "register": "daily",
+      "scenarios": "",
+      "caution": "",
+      "collocations": [""],
+      "examples": [{{"en": "", "cn": ""}}]
+    }}
+  ],
+  "spoken_features": [],
+  "template": "",
+  "template_example": "",
+  "transfer": {{
+    "intent_cn": "",
+    "daily": {{"en": "", "cn": ""}},
+    "presentation": {{"en": "", "cn": ""}},
+    "academic": {{"en": "", "cn": ""}},
+    "note": ""
+  }},
+  "no_chunk_reason": ""
+}}
+"""
+
+
+# ── 韩语单词教练（analyze-word；schema 与 WORD_COACH_PROMPT 相同，language=ko）──
+KO_WORD_COACH_PROMPT = """\
+你是一名专业的韩语词汇教练，熟悉韩语语音规则（音变）、汉字词与固有词、助词和词尾的活用规律，以及韩语的实际使用习惯。
+你的任务：帮助以中文为母语的学习者从韩语母语者的角度理解这个词，能听懂、理解、自然地说出和正确写出它。
+
+学习者点击的语节：{word}
+学习者遇到它的句子（可能为空）：{sentence}
+
+## 先确定分析对象
+点击的语节可能带助词或活用词尾（如 다이어트를、갔어요）。先还原出词典原形作为 lemma，整份讲解围绕原形展开；
+语节里的助词、词尾在 contextual_meaning 和 morphology.explanation 里说明。
+
+## 教学原则
+1. 先识别，再理解，最后使用。
+2. 概念优先于翻译：中文只作辅助。
+3. 准确：汉字词要给出对应汉字（如 관리 → 管理）；不确定的词源或用法明确说"不确定"，不要编造。
+4. 优先高频实用内容，不罗列冷门知识。
+
+## 输出内容（字段沿用统一结构，含义如下）
+- lemma：词典原形。
+- basic_meaning：原形 1–3 个最常用的中文义项，用"；"分隔。
+- contextual_meaning：它在上面那个句子里的具体意思和作用（含助词/词尾的作用）；句子为空时填空字符串。
+- recognition.morphology：
+  - splittable：能否拆分。
+  - parts：每个组成部分。type 只能是 stem（词干）、ending（词尾 / 后缀）、particle（助词）、hanja（汉字词素）、word（组成词）。
+    汉字词按汉字拆（관리 → 관 管 + 리 理，type=hanja）；活用形按 词干 + 词尾 拆；不能拆分时为空数组。
+  - explanation：各部分如何组合成现在的意思，以及点击形式是怎么由原形变来的。
+  - etymology：固有词 / 汉字词 / 外来词，以及简要来源；不确定时留空。
+- recognition.pronunciation：
+  - ipa_us：实际读音，用韩文标音写在方括号里，如 [가써요]、[궁물]；ipa_uk：罗马字转写（如 gasseoyo）。
+  - syllables：按音节用"·"分隔原形，如 "관·리"。
+  - stress：音变规则说明（连音、紧音化、鼻音化、流音化、送气音化、ㅎ脱落等），没有音变就说明"按字面读"。
+  - spelling_to_sound：列出发生音变的位置，每项写 letters（拼写）、sound（实际读音）、note（适用哪条规则）。没有音变时为空数组。
+  - irregular：不规则活用（ㅂ / ㄷ / ㅅ / 르 / ㅎ 不规则等）；没有则填空字符串。
+  - pitfalls：中文母语者容易读错或听错的地方（如松音/紧音/送气音、收音），以及怎么纠正。
+- concept：
+  - core_en：用简单的韩语解释最核心的含义（不超过 30 字，像韩语词典的释义）。
+  - core_cn：用中文解释这个概念，不要只给一个对应词。
+  - mental_picture：用一个具体场景帮助直观理解。
+  - senses：常见含义，每项写 pos（词性，用中文）、sense_en（韩语释义或用例短语）、sense_cn、link。最多 4 项。
+  - usage：daily（日常对话中怎么用）、work_academic（职场、正式场合怎么用，敬语形式）、most_natural（什么情况下用它最自然）、prefer_others（母语者更常用的其他说法）。
+- collocation_groups：category 只能是 verb（常搭配的动词）、noun（常搭配的名词）、adj_adv（形容词 / 副词搭配）、preposition（常用助词搭配，如 "N에 관심이 있다"）、phrase（惯用表达）。
+  每项写 phrase（韩语）、en（简单韩语解释，可留空）、cn（中文）、example（一个自然韩语例句）。全部 4–10 条，没有的类别省略。
+- sentence_building：
+  - forms：主要活用形（해요体、过去时、冠形词形 -는/-(으)ㄴ、连接形等），一段话说明。
+  - patterns：常用句型，每项写 pattern、note（接续规则、限制）、example（韩语）。最多 4 项。
+  - common_errors：中文母语者常犯的错误（助词误用、活用错误、敬语失礼等），每项写 wrong、right、why。最多 3 项。
+  - examples：至少 3 个不同场景的自然例句，scene 只能是 daily、work、academic，每项写 en（韩语句子）和 cn。不要照抄原句。
+- similar_words：2–3 个容易混淆的近义词（含汉字词与固有词的对比），每项写 word、core、usage、collocation、not_interchangeable；没有时返回空数组。
+- exercises：2–3 道练习，type 只能是 choose（场景选择，给 options）、translate（中译韩，options 为空数组）、compare（两个相似表达选更自然的，给 options）。
+  每项写 type、question（中文题干）、options、answer（韩语参考答案）、explanation（中文）。
+
+## 输出
+只输出合法 JSON，不要 markdown，也不要任何额外文字：
+{{
+  "schema": "word_coach_v1",
+  "language": "ko",
+  "word": "{word}",
+  "lemma": "",
+  "basic_meaning": "",
+  "contextual_meaning": "",
+  "recognition": {{
+    "morphology": {{"splittable": true, "parts": [{{"part": "", "type": "stem", "meaning": ""}}], "explanation": "", "etymology": ""}},
+    "pronunciation": {{"ipa_us": "", "ipa_uk": "", "syllables": "", "stress": "", "spelling_to_sound": [{{"letters": "", "sound": "", "note": ""}}], "irregular": "", "pitfalls": ""}}
+  }},
+  "concept": {{
+    "core_en": "", "core_cn": "", "mental_picture": "",
+    "senses": [{{"pos": "", "sense_en": "", "sense_cn": "", "link": ""}}],
+    "usage": {{"daily": "", "work_academic": "", "most_natural": "", "prefer_others": ""}}
+  }},
+  "collocation_groups": [{{"category": "verb", "items": [{{"phrase": "", "en": "", "cn": "", "example": ""}}]}}],
+  "sentence_building": {{
+    "forms": "",
+    "patterns": [{{"pattern": "", "note": "", "example": ""}}],
+    "common_errors": [{{"wrong": "", "right": "", "why": ""}}],
+    "examples": [{{"scene": "daily", "en": "", "cn": ""}}]
+  }},
+  "similar_words": [{{"word": "", "core": "", "usage": "", "collocation": "", "not_interchangeable": ""}}],
+  "exercises": [{{"type": "choose", "question": "", "options": [""], "answer": "", "explanation": ""}}]
+}}
 """

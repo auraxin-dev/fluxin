@@ -1878,6 +1878,7 @@
         <div class="chat-input-row">
           <select id="chat-voice-language" class="chat-voice-language" aria-label="Voice input language">
             <option value="en-US" selected>EN</option>
+            <option value="ko-KR">韩</option>
             <option value="zh-CN">中</option>
           </select>
           <button id="chat-voice-toggle" class="chat-voice-toggle" type="button"
@@ -1966,6 +1967,15 @@
 <script>
 const LESSON_ID = {{ lesson_id }};
 let lessonData = null;
+// 韩语课程：韩文语节（可夹带数字/字母，如 10년、vlog를）也是可点击的“词”
+const KO_CHARS = '\\uac00-\\ud7a3\\u1100-\\u11ff\\u3130-\\u318f';
+const HANGUL_RE = new RegExp(`[${KO_CHARS}]`);
+const KOREAN_WORD_SOURCE = `[0-9A-Za-z]*[${KO_CHARS}][${KO_CHARS}0-9A-Za-z]*`;
+// 字幕分词：韩语语节 | 英文单词 | 其他（标点空白）| 纯数字
+const SUBTITLE_TOKEN_RE = new RegExp(`${KOREAN_WORD_SOURCE}|[A-Za-z]+(?:'[A-Za-z]+)?|[^A-Za-z0-9${KO_CHARS}]+|[0-9]+`, 'g');
+const READING_WORD_RE = new RegExp(`${KOREAN_WORD_SOURCE}|[A-Za-z][A-Za-z'-]*`, 'g');
+const SELECTION_WORD_RE = new RegExp(`${KOREAN_WORD_SOURCE}|[A-Za-z]+(?:['-][A-Za-z]+)*`, 'g');
+
 let segments = [];
 let sentenceUnits = [];
 let outlineSections = [];
@@ -2323,6 +2333,17 @@ function initChatVoiceInput() {
   }
 }
 
+// 韩语课程：语音输入默认韩语（只在第一次识别出课程语言时设置，不覆盖用户的选择）
+let lessonLanguageApplied = '';
+function applyLessonLanguage() {
+  const language = lessonData?.language || 'en';
+  document.documentElement.dataset.lessonLanguage = language;
+  if (lessonLanguageApplied === language) return;
+  lessonLanguageApplied = language;
+  const voice = document.getElementById('chat-voice-language');
+  if (voice && language === 'ko') voice.value = 'ko-KR';
+}
+
 function toggleChatVoice() {
   if (!chatVoiceInput) return;
   const language = document.getElementById('chat-voice-language')?.value || 'en-US';
@@ -2562,6 +2583,7 @@ async function loadStatus() {
   const hadLesson = Boolean(lessonData);
   const hadMedia = lessonData && lessonData.media_url;
   lessonData = data.lesson;
+  applyLessonLanguage();
   availableStudyModes = data.available_modes || [];
   if (!hadLesson && availableStudyModes.includes(lessonData.lesson_mode)) {
     activeStudyMode = lessonData.lesson_mode;
@@ -3391,9 +3413,9 @@ function renderSubtitleText(segment) {
   );
   const meanings = segment.word_meanings || {};
   const wordLists = segment.word_lists || segment.highlighted_word_lists || {};
-  const tokens = String(segment.text || '').match(/[A-Za-z]+(?:'[A-Za-z]+)?|[^A-Za-z]+/g) || [];
+  const tokens = String(segment.text || '').match(SUBTITLE_TOKEN_RE) || [];
   return tokens.map(token => {
-    if (!/^[A-Za-z]+(?:'[A-Za-z]+)?$/.test(token)) return escapeHtml(token);
+    if (!isLookupWordToken(token)) return escapeHtml(token);
     const lower = token.toLowerCase();
     // 高亮与词表着色在 english/lookup/bilingual 模式都生效；释义角标仅 lookup 模式
     const isHighlight = mode !== 'none' && highlighted.has(lower) && !readingHiddenWordSet.has(lower);
@@ -3543,7 +3565,7 @@ function renderReadingTextRange(block, startOffset, endOffset) {
   }
   let cursor = 0;
   const pieces = [];
-  const wordPattern = /[A-Za-z][A-Za-z'-]*/g;
+  const wordPattern = new RegExp(READING_WORD_RE.source, 'g');
   for (const match of visibleText.matchAll(wordPattern)) {
     const token = match[0];
     const localStart = match.index || 0;
@@ -3752,7 +3774,7 @@ function captureStudySelection(mode) {
   readingSelectionRequestToken += 1;
   readingSelectionText = text;
   readingSelectionMode = mode;
-  readingSelectionTargetType = (text.match(/[A-Za-z]+(?:['-][A-Za-z]+)*/g) || []).length > 1
+  readingSelectionTargetType = (text.match(SELECTION_WORD_RE) || []).length > 1
     ? 'phrase'
     : 'word';
   if (mode === 'reading') {
@@ -4803,7 +4825,11 @@ async function showWordMeaning(event) {
     const data = await resp.json().catch(() => ({}));
     const normalized = normalizeWord(data.word || word);
     const meaning = data.meaning || '\u672c\u5730\u4e0e\u5728\u7ebf\u67e5\u8be2\u5747\u672a\u547d\u4e2d';
-    const phonetic = data.phonetic || '';
+    // 韩语：没有音标，这一行改显示原形 · 词性 · 活用拆解
+    const phonetic = data.language === 'ko'
+      ? [data.lemma && data.lemma !== normalized ? `原形 ${data.lemma}` : '', data.pos || '', data.form || '']
+          .filter(Boolean).join(' · ')
+      : (data.phonetic || '');
     const source = data.source || '';
     if (normalized) wordMeaningCache[normalized] = { meaning: data.meaning || '', phonetic, source };
     if (normalized && data.in_review_book) {
@@ -4841,7 +4867,9 @@ function openWordPopover(anchor, word, meaning, phonetic = '', source = '', dict
   const normalized = normalizeWord(word);
   const saved = savedWordSet.has(normalized);
   const inReviewBook = reviewBookWordSet.has(normalized);
-  const phoneticHtml = phonetic ? `<div class="phonetic">/${escapeHtml(phonetic)}/</div>` : '';
+  const phoneticHtml = phonetic
+    ? `<div class="phonetic">${HANGUL_RE.test(phonetic) ? escapeHtml(phonetic) : `/${escapeHtml(phonetic)}/`}</div>`
+    : '';
   // \u8bcd\u9891/\u8bcd\u5178\u6807\u6ce8\u884c\uff08COCA\u00b7\u725b\u6d25\u00b7\u67ef\u6797\u65af\uff09\u6309 may \u8981\u6c42\u4e0d\u5c55\u793a\uff1bdictMeta \u6570\u636e\u4fdd\u7559
   const sourceHtml = source === 'external' ? '<div class="lookup-source">AI \u5728\u7ebf\u8865\u5145\u91ca\u4e49</div>' : '';
   const contextSentence = wordContextAvailable ? wordContextSentence(anchor, word) : '';
@@ -4966,7 +4994,7 @@ function speakWordFromPopover(event, word) {
   if (!text || !window.NaturalTTS) return;
   btn.classList.add('playing');
   const done = () => btn.classList.remove('playing');
-  NaturalTTS.speak(text, { onEnd: done });
+  NaturalTTS.speak(text, { onEnd: done, lang: speechLangFor(text) });
   setTimeout(done, 6000); // 兜底：浏览器回退路径不一定触发 onEnd
 }
 
@@ -5006,6 +5034,7 @@ async function toggleWordSave(event, word, meaning) {
         const data = await resp.json().catch(() => ({}));
         const returned = normalizeWord(data.word || normalized);
         savedWordSet.add(returned);
+        savedWordSet.add(normalized);  // 韩语按原形保存，点击的语节也要显示为已收藏
         readingHiddenWordSet.delete(returned);
         readingHiddenWordSet.delete(normalized);
         if (data.meaning) wordMeaningCache[returned] = data.meaning;
@@ -5714,8 +5743,18 @@ function cssEscape(value) {
   return String(value).replace(/"/g, '\\"');
 }
 
+function isLookupWordToken(token) {
+  return /^[A-Za-z]+(?:'[A-Za-z]+)?$/.test(token) || HANGUL_RE.test(token);
+}
+
+function speechLangFor(text) {
+  return HANGUL_RE.test(String(text || '')) ? 'ko-KR' : 'en-US';
+}
+
 function normalizeWord(value) {
-  return String(value || '').toLowerCase().replace(/[^a-z']/g, '').replace(/^'+|'+$/g, '');
+  const text = String(value || '').toLowerCase();
+  if (HANGUL_RE.test(text)) return (text.match(new RegExp(KOREAN_WORD_SOURCE, 'g')) || []).join('');
+  return text.replace(/[^a-z']/g, '').replace(/^'+|'+$/g, '');
 }
 
 function findWordButton(word) {

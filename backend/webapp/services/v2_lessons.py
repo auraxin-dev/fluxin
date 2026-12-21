@@ -910,9 +910,11 @@ def _transcribe_youtube_segments(url: str) -> list[dict]:
 def _fetch_and_store_subtitles(lesson_id: int, url: str, translate: bool = False) -> None:
     try:
         bundle = fetch_youtube_subtitles(url)
+        language = getattr(bundle, "language", "") or "en"
         segments = source_bundle_to_segment_dicts(bundle)
         ratio = _segments_punctuation_ratio(segments)
-        if segments and ratio < _MIN_PUNCTUATION_RATIO:
+        # whisper 转录链路固定按英语识别，非英语课程不能走这条回退
+        if segments and ratio < _MIN_PUNCTUATION_RATIO and language == "en":
             print(
                 f"[v2] lesson {lesson_id}: 字幕标点率 {ratio:.0%}（疑似自动字幕），改用 whisper 转录",
                 flush=True,
@@ -926,8 +928,7 @@ def _fetch_and_store_subtitles(lesson_id: int, url: str, translate: bool = False
                 print(f"[v2] lesson {lesson_id}: whisper 转录失败，保留原字幕：{exc}", flush=True)
         _store_media_segments(lesson_id, segments)
         title = (bundle.title or "").strip()
-        if title:
-            db.update_v2_lesson_metadata(lesson_id, title=title)
+        db.update_v2_lesson_metadata(lesson_id, title=title or None, language=language)
         db.set_v2_lesson_status(lesson_id, subtitle_status="ready")
         # 课程 bundle（Task 7）：核心标准=字幕 ready（YouTube 媒体走嵌入播放器）；
         # 此时 settle 父 operation，之后翻译/对齐等附属失败不影响核心成功
