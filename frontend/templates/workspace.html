@@ -2921,8 +2921,28 @@ function createYouTubePlayer(videoId) {
         const time = readPlayerTime();
         if (time !== null) updateActiveByTime(time);
       },
+      onError: event => showYouTubePlaybackError(videoId, event?.data),
     },
   });
+}
+
+// YouTube 拒绝嵌入播放（上传者禁止外站播放 / 音乐版权限制 / 视频已删除）时，
+// 播放器只显示一句英文；这里换成中文说明，并给出去 YouTube 观看的链接。
+function showYouTubePlaybackError(videoId, code) {
+  const blocked = [101, 150, 152, 153].includes(Number(code));
+  const missing = Number(code) === 100;
+  if (!blocked && !missing) return;
+  const container = document.getElementById('youtube-player');
+  if (!container) return;
+  const reason = missing
+    ? '这个视频已被删除或设为私享，无法播放。'
+    : 'YouTube 不允许这个视频在其他网站播放（上传者设置或音乐版权限制），EchoLingo 无法播放它。';
+  container.innerHTML = `<div style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;height:100%;min-height:200px;padding:20px;text-align:center;background:#1f2328;color:#f0f0f0;line-height:1.6;">
+    <div>${escapeHtml(reason)}</div>
+    <div style="font-size:13px;opacity:.8;">字幕、翻译和精读仍然可以使用。</div>
+    <a href="https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}" target="_blank" rel="noopener" style="color:#8ab4f8;">在 YouTube 上观看 ↗</a>
+  </div>`;
+  ytPlayer = null;
 }
 
 // ── 播放位置：从精读返回定位 / 断点续播 / 可拖动进度条 ─────────────────

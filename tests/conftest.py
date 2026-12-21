@@ -29,3 +29,13 @@ def _reset_rate_limit_state():
     rate_limit._reset_all()
     yield
     rate_limit._reset_all()
+
+
+@pytest.fixture(autouse=True)
+def _no_youtube_embed_check(monkeypatch):
+    """导入 YouTube 课程前的嵌入检查会请求 YouTube；测试默认视为"无法判断"（放行）。"""
+    try:
+        from sources import youtube
+    except ImportError:
+        return
+    monkeypatch.setattr(youtube, "youtube_embed_allowed", lambda *args, **kwargs: None)

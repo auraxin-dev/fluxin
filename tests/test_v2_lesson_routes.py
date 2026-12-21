@@ -2345,3 +2345,27 @@ def test_uploaded_media_missing_file_route_404_and_ready(tmp_path, monkeypatch):
         "source_type": "uploaded_media", "upload_id": upload["upload_id"]})
     assert resp.status_code == 404
     assert db.get_v2_media_upload(upload["upload_id"])["status"] == "ready"
+
+
+def test_start_youtube_lesson_rejects_videos_that_block_embedding(tmp_path, monkeypatch):
+    import db
+    from fastapi_server import create_app
+    from sources import youtube
+    import webapp.services.v2_lessons as service
+
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "vocab.db")
+    monkeypatch.setattr(service, "enqueue_subtitle_fetch", lambda *args, **kwargs: None)
+    monkeypatch.setattr(youtube, "youtube_embed_allowed", lambda video_id, **kw: video_id != "blocked0001")
+    client = TestClient(create_app())
+
+    resp = client.post("/api/v2/lessons/start", json={
+        "source_type": "youtube", "url": "https://www.youtube.com/watch?v=blocked0001",
+    })
+    assert resp.status_code == 422
+    assert "禁止在其他网站播放" in resp.json()["detail"]
+    assert db.get_v2_lesson_by_source("youtube", "https://www.youtube.com/watch?v=blocked0001") is None
+
+    ok = client.post("/api/v2/lessons/start", json={
+        "source_type": "youtube", "url": "https://www.youtube.com/watch?v=allowed0001",
+    })
+    assert ok.status_code == 200

@@ -247,6 +247,17 @@ def _require_reading_file_path_allowed(request: Request, path: str) -> None:
             detail="仅允许导入本人 uploads 目录内的文件（如网盘导入产物）")
 
 
+def _require_youtube_embeddable(url: str) -> None:
+    """上传者禁止外站播放的视频建了课也放不了：导入前就拒绝，不浪费字幕和翻译。"""
+    from sources.youtube import extract_video_id, youtube_embed_allowed
+
+    if youtube_embed_allowed(extract_video_id(url or "")) is False:
+        raise HTTPException(
+            status_code=422,
+            detail="这个视频的上传者禁止在其他网站播放，EchoLingo 无法播放它。请换一个视频。",
+        )
+
+
 @router.post("/start")
 def start_lesson(body: StartLessonBody, request: Request):
     source_type = (body.source_type or "").lower()
@@ -257,6 +268,7 @@ def start_lesson(body: StartLessonBody, request: Request):
     if source_type in {"youtube", "bilibili", "local", "local_audio", "local_video", "reading_pdf"}:
         require_admin(request)
     if source_type == "youtube":
+        _require_youtube_embeddable(body.url)
         result = service.start_youtube_lesson(url=body.url, translate=True)
         service.enqueue_subtitle_fetch(result["lesson"]["id"], body.url, translate=True)
         return result

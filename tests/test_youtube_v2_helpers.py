@@ -138,3 +138,29 @@ def test_rate_limited_youtube_reports_retry_hint(monkeypatch):
 
     with pytest.raises(RuntimeError, match="429"):
         youtube.build_youtube_lesson("https://www.youtube.com/watch?v=abc123def45")
+
+
+def test_youtube_embed_allowed_reads_oembed_status(monkeypatch):
+    import io
+    import urllib.error
+    import urllib.request
+
+    monkeypatch.undo()  # 撤销 conftest 对嵌入检查的替换，测真实函数
+    from sources import youtube
+
+    def opener_for(outcome):
+        class _Opener:
+            def open(self, request, timeout=None):
+                if isinstance(outcome, int):
+                    raise urllib.error.HTTPError(request.full_url, outcome, "x", {}, io.BytesIO(b""))
+                if isinstance(outcome, Exception):
+                    raise outcome
+                response = io.BytesIO(b"{}")
+                response.status = 200
+                return response
+        return lambda *handlers: _Opener()
+
+    for outcome, expected in ((None, True), (401, False), (404, None), (TimeoutError("slow"), None)):
+        monkeypatch.setattr(urllib.request, "build_opener", opener_for(outcome))
+        assert youtube.youtube_embed_allowed("abc123def45") is expected
+    assert youtube.youtube_embed_allowed("") is None

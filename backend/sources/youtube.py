@@ -152,6 +152,40 @@ def download_youtube_audio(url: str, cookies_file: str | None = None) -> Path:
     return _download_audio(url, video_id, cache_dir, cookies_file)
 
 
+_OEMBED_URL = "https://www.youtube.com/oembed?format=json&url=https://www.youtube.com/watch?v={video_id}"
+
+
+def youtube_embed_allowed(video_id: str, *, timeout: float = 8.0) -> bool | None:
+    """导入前检查视频能否在其他网站嵌入播放（EchoLingo 用 YouTube 嵌入播放器）。
+
+    YouTube oEmbed：200 = 允许嵌入；401 = 上传者禁止嵌入；404 = 视频不存在或私享。
+    返回 True / False；网络异常、限流等无法判断时返回 None（调用方放行，不挡导入）。
+    注意：少数音乐类视频 oEmbed 显示允许、实际播放仍被拒，只能在播放器报错时发现。
+    """
+    import urllib.error
+    import urllib.request
+
+    if not video_id:
+        return None
+    handlers = []
+    proxy = _yt_proxy()
+    if proxy:
+        handlers.append(urllib.request.ProxyHandler({"http": proxy, "https": proxy}))
+    opener = urllib.request.build_opener(*handlers)
+    request = urllib.request.Request(
+        _OEMBED_URL.format(video_id=video_id), headers={"User-Agent": "Mozilla/5.0"}
+    )
+    try:
+        with opener.open(request, timeout=timeout) as response:
+            return response.status == 200 or None
+    except urllib.error.HTTPError as exc:
+        if exc.code in (401, 403):
+            return False
+        return None
+    except Exception:
+        return None
+
+
 # 课程支持的学习语言：视频原语言在其中就按原语言抓字幕，否则沿用英语。
 SUPPORTED_LANGUAGES = ("en", "ko")
 DEFAULT_LANGUAGE = "en"
