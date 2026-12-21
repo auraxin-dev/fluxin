@@ -1483,10 +1483,25 @@ def get_sentence_translations(lesson_id: int):
             ready=True,
             error="",
         )
+    status = lesson.get("translation_status")
+    if (
+        units and not fully_cached
+        and int(lesson.get("translation_requested") or 0) == 1
+        and status == "ready"
+        and not str(lesson.get("source_type") or "").startswith("reading")
+    ):
+        # 标记已译完、实际有缺口（例如断句规则改进后切出了新句子）：后台补译缺的句子。
+        # 先同步改成 translating，前端轮询不会重复启动。
+        from webapp.services.v2_translation import translate_lesson_subtitles
+
+        status = "translating"
+        db.update_v2_translation_status(lesson_id, status=status, ready=False, error="")
+        db.spawn_with_db_context(
+            translate_lesson_subtitles, lesson_id, name=f"backfill-translate-{lesson_id}")
     return {
         "translations": translations,
         "cached": fully_cached,
-        "translation_status": "ready" if fully_cached else lesson.get("translation_status"),
+        "translation_status": "ready" if fully_cached else status,
     }
 
 

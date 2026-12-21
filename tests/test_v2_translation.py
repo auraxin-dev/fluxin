@@ -489,3 +489,72 @@ def test_main_ai_translation_turns_off_deepseek_thinking(monkeypatch):
     assert hy_translate.translate_batch(["Hello.", "World."]) == ["译1", "译2"]
     assert calls[0]["extra_body"] == {"thinking": {"type": "disabled"}}
     assert "[1] Hello.\n[2] World." in calls[0]["messages"][1]["content"]
+
+
+def _cues(texts, step=2.0):
+    return [{"index": i, "start": i * step, "end": i * step + step, "text": t} for i, t in enumerate(texts)]
+
+
+def test_korean_units_split_at_sentence_endings_without_punctuation():
+    from webapp.services.v2_translation import build_translation_units
+
+    units = build_translation_units(_cues([
+        "이쪽에는 이제 부엌이 있는데",
+        "딱 깔끔하고 아담하게 되어 있습니다",
+        "그리고 거실 바로 옆에는",
+        "작은 방이 하나 있습니다 다다미 네 개짜리 방이 하나 있고요",
+        "우리 같이 가볼까",
+    ]))
+    assert [u["text"] for u in units] == [
+        "이쪽에는 이제 부엌이 있는데 딱 깔끔하고 아담하게 되어 있습니다",
+        "그리고 거실 바로 옆에는 작은 방이 하나 있습니다",
+        "다다미 네 개짜리 방이 하나 있고요",
+        "우리 같이 가볼까",
+    ]
+    # 段内切分：时间在该段内按字符比例分配，前后相接
+    assert units[1]["end"] == units[2]["start"] and 6.0 < units[1]["end"] < 8.0
+
+
+def test_korean_endings_do_not_split_connectives_or_nouns():
+    from webapp.services.v2_translation import _korean_token_ends_sentence as ends
+
+    for word in ("있습니다", "했다", "먹는다", "좋아요", "그렇죠?", "합니까", "있다."):
+        assert ends(word, at_cue_end=False), word
+    for word in ("있는데", "추우니까", "필요", "바다", "했다고", "하고"):
+        assert not ends(word, at_cue_end=True), word
+    assert ends("갈까", at_cue_end=True) and not ends("갈까", at_cue_end=False)
+
+
+def test_korean_units_without_any_endings_are_capped():
+    from webapp.services.v2_translation import MAX_KOREAN_UNIT_EOJEOL, build_translation_units
+
+    cue = "그래서 우리 집 앞 공원 옆 작은 가게"  # 8 语节，无句末词尾
+    units = build_translation_units(_cues([cue] * 10, step=1.0))
+    assert len(units) > 1
+    assert all(len(u["text"].split()) <= MAX_KOREAN_UNIT_EOJEOL for u in units)
+
+
+def test_ready_lesson_with_untranslated_units_backfills(tmp_path, monkeypatch):
+    import db
+    from fastapi.testclient import TestClient
+    from fastapi_server import create_app
+    from webapp.services import v2_translation
+
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "vocab.db")
+    db.init_db()
+    lesson = _segments_lesson(db, "https://youtu.be/backfill", ["첫 문장입니다.", "두 번째 문장입니다."])
+    db.configure_v2_lesson_translation(lesson["id"], requested=True)
+    db.upsert_v2_sentence("첫 문장입니다.", translation="第一句。")
+    db.update_v2_translation_status(lesson["id"], status="ready", done=2, total=2, ready=True, error="")
+    started = []
+    monkeypatch.setattr(db, "spawn_with_db_context", lambda fn, *a, **kw: started.append((fn, a)))
+    client = TestClient(create_app())
+
+    data = client.get(f"/api/v2/lessons/{lesson['id']}/sentence-translations").json()
+
+    assert data["translation_status"] == "translating"
+    assert started == [(v2_translation.translate_lesson_subtitles, (lesson["id"],))]
+    assert db.get_v2_lesson(lesson["id"])["translation_status"] == "translating"
+    # 已在补译：再次请求不会重复启动
+    client.get(f"/api/v2/lessons/{lesson['id']}/sentence-translations")
+    assert len(started) == 1

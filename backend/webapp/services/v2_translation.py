@@ -22,6 +22,101 @@ _SAFE_TRANSLATION_RATE = 2.0
 
 _WORD_PUNCT_RE = re.compile(r"[.!?]")
 
+# ── 韩语断句 ──────────────────────────────────────────────────────────────
+# 韩语自动字幕常常几乎没有标点，而英文的兜底规则（词数上限、停顿、大写）只数英文
+# 单词，对韩语全部失效，会把几分钟的话连成一句。韩语按语节（空格分隔）计数，
+# 并用句末词尾识别句界。
+_HANGUL_RE = re.compile(r"[\uac00-\ud7a3]")
+_HANGUL_TOKEN_RE = re.compile(r"[\uac00-\ud7a3]+")
+MAX_KOREAN_UNIT_EOJEOL = 20
+_KOREAN_GAP_MIN_EOJEOL = 5
+_TRAILING_PUNCT = ".,!?~…\"')]」』"
+# 以"다"结尾的平语体句末：前一音节是这些（했다/있다/같다/봤다…）或带收音 ㄴ（한다/먹는다）
+_PLAIN_DA_PREV = set("었았였했겠있없같싶좋많싫맞됐렸졌웠봤왔갔났줬셨렵롭쁘")
+# 以"요"结尾但不是句末的常见名词
+_NOT_FINAL_YO = {"필요", "중요", "주요", "수요", "요요"}
+
+
+def _jongseong(syllable: str) -> int:
+    code = ord(syllable) - 0xAC00
+    return code % 28 if 0 <= code < 11172 else -1
+
+
+def _korean_token_ends_sentence(token: str, *, at_cue_end: bool) -> bool:
+    """一个语节是否以句末词尾结束。字幕段末尾允许更宽松的疑问词尾（-ㄹ까）。"""
+    word = token.rstrip(_TRAILING_PUNCT)
+    if len(word) < 2 or not _HANGUL_RE.search(word[-1]):
+        return False
+    last, prev = word[-1], word[-2]
+    if last == "다":
+        # -습니다/-ㅂ니다、平语体 했다/있다、-ㄴ다/-는다
+        return prev == "니" or prev in _PLAIN_DA_PREV or _jongseong(prev) == 4  # ㄴ
+    if last == "요":
+        return word not in _NOT_FINAL_YO
+    if last == "죠":
+        return True
+    if last == "까":
+        if prev == "니":  # -습니까/-ㅂ니까 是疑问句末；-(으)니까 是"因为"
+            return len(word) >= 3 and (word[-3] == "습" or _jongseong(word[-3]) == 17)
+        return at_cue_end and (prev == "을" or _jongseong(prev) == 8)  # -ㄹ까
+    return False
+
+
+def _ends_sentence(text: str) -> bool:
+    text = str(text or "").strip()
+    if _SENTENCE_END_RE.search(text):
+        return True
+    if not _HANGUL_RE.search(text):
+        return False
+    tokens = text.split()
+    return bool(tokens) and _korean_token_ends_sentence(tokens[-1], at_cue_end=True)
+
+
+def _is_korean(text: str) -> bool:
+    return bool(_HANGUL_RE.search(str(text or "")))
+
+
+def _count_words(text: str) -> int:
+    """英文单词数 + 韩文语节数（纯英文文本与原来的计数完全相同）。"""
+    return len(_WORD_RE.findall(text)) + len(_HANGUL_TOKEN_RE.findall(text))
+
+
+def _unit_word_limit(text: str) -> int:
+    return MAX_KOREAN_UNIT_EOJEOL if _is_korean(text) else MAX_TRANSLATION_UNIT_WORDS
+
+
+def _split_piece_by_korean_endings(piece: Segment) -> list[Segment]:
+    """字幕段内部遇到韩语句末词尾就切开，时间轴在这一段内按字符比例插值。"""
+    if not _is_korean(piece.text):
+        return [piece]
+    tokens = piece.text.split()
+    parts: list[str] = []
+    current: list[str] = []
+    for i, token in enumerate(tokens):
+        current.append(token)
+        is_last = i == len(tokens) - 1
+        if not is_last and (
+            _korean_token_ends_sentence(token, at_cue_end=False)
+            or _SENTENCE_END_RE.search(token)
+        ):
+            parts.append(" ".join(current))
+            current = []
+    if current:
+        parts.append(" ".join(current))
+    if len(parts) <= 1:
+        return [piece]
+    total = sum(max(1, len(part)) for part in parts)
+    start = float(piece.start or 0.0)
+    end = float(piece.end or start)
+    duration = max(0.0, end - start)
+    out: list[Segment] = []
+    cursor = start
+    for i, part in enumerate(parts):
+        part_end = end if i == len(parts) - 1 else cursor + duration * max(1, len(part)) / total
+        out.append(Segment(index=piece.index, text=part, start=cursor, end=part_end))
+        cursor = part_end
+    return out
+
 
 def _split_segment_by_words(segment: dict) -> list[Segment] | None:
     """用词级时间戳按标点边界切句（paraformer words），无词数据返回 None 走插值兜底。"""
@@ -100,7 +195,12 @@ def _split_source_segments(segments: list[dict]) -> list[dict]:
             end=float(segment.get("end", segment.get("end_seconds", 0)) or 0),
         )
         raw_pieces = _split_segment_by_words(segment) or SentenceAnalyzer._split_segment_sentences(source)
-        for piece in (sub for p in raw_pieces for sub in _split_piece_by_capitals(p)):
+        for piece in (
+            korean
+            for p in raw_pieces
+            for sub in _split_piece_by_capitals(p)
+            for korean in _split_piece_by_korean_endings(sub)
+        ):
             words = {word.casefold() for word in _WORD_RE.findall(piece.text)}
             highlighted = [
                 word for word in segment.get("highlighted_words", [])
@@ -126,19 +226,21 @@ def _split_source_segments(segments: list[dict]) -> list[dict]:
 def _split_oversized_unit(unit: dict) -> list[dict]:
     """无句末标点的超限 unit 按词界均衡硬切，时间戳按词位比例单调插值。"""
     text = unit["text"]
-    if _SENTENCE_END_RE.search(text.strip()):
+    limit = _unit_word_limit(text)
+    # 英文：以句末标点结束的长句是完整句子，不硬切；韩语句末识别不完整，超限一律切
+    if not _is_korean(text) and _SENTENCE_END_RE.search(text.strip()):
         return [unit]
     tokens = text.split()
-    counts = [len(_WORD_RE.findall(token)) for token in tokens]
+    counts = [_count_words(token) for token in tokens]
     total = sum(counts)
-    if total <= MAX_TRANSLATION_UNIT_WORDS:
+    if total <= limit:
         return [unit]
     start = float(unit["start"])
     end = float(unit["end"])
     duration = max(0.0, end - start)
 
-    # 按词索引均分 n 段；多词 token 跨界可能让某段超 48，此时增加段数重试
-    n = max(2, -(-total // MAX_TRANSLATION_UNIT_WORDS))
+    # 按词索引均分 n 段；多词 token 跨界可能让某段超限，此时增加段数重试
+    n = max(2, -(-total // limit))
     while True:
         bounds = [i * total // n for i in range(n + 1)]
         bounds[n] = total
@@ -155,7 +257,7 @@ def _split_oversized_unit(unit: dict) -> list[dict]:
             cursor += count
             word_ranges[piece_index][1] = cursor
         non_empty = [i for i in range(n) if pieces[i]]
-        if all(word_ranges[i][1] - word_ranges[i][0] <= MAX_TRANSLATION_UNIT_WORDS for i in non_empty):
+        if all(word_ranges[i][1] - word_ranges[i][0] <= limit for i in non_empty):
             break
         n += 1
 
@@ -196,7 +298,7 @@ def _rebalance_punctuationless_units(units: list[dict]) -> list[dict]:
     i = 0
     while i < len(units):
         unit = units[i]
-        if _SENTENCE_END_RE.search(unit["text"].strip()):
+        if _ends_sentence(unit["text"]):
             out.append(unit)
             i += 1
             continue
@@ -204,7 +306,7 @@ def _rebalance_punctuationless_units(units: list[dict]) -> list[dict]:
         j = i + 1
         while (
             j < len(units)
-            and not _SENTENCE_END_RE.search(units[j]["text"].strip())
+            and not _ends_sentence(units[j]["text"])
             and units[j].get("segment_ids")
             and units[j]["segment_ids"] == unit.get("segment_ids")
         ):
@@ -348,7 +450,7 @@ def build_translation_units(segments: list[dict]) -> list[dict]:
             start = float(segment.get("start") or 0)
         end = float(segment.get("end") or segment.get("start") or start)
         parts.append(text)
-        word_count += len(_WORD_RE.findall(text))
+        word_count += _count_words(text)
         segment_id = int(segment.get("index", index))
         if not segment_ids or segment_ids[-1] != segment_id:
             segment_ids.append(segment_id)
@@ -362,13 +464,13 @@ def build_translation_units(segments: list[dict]) -> list[dict]:
         next_segment = split_segments[index + 1] if index + 1 < len(split_segments) else None
         gap = (float(next_segment.get("start") or 0) - end) if next_segment else 0.0
         next_ends_sentence = bool(
-            next_segment
-            and _SENTENCE_END_RE.search(str(next_segment.get("text") or "").strip())
+            next_segment and _ends_sentence(str(next_segment.get("text") or ""))
         )
+        korean = _is_korean(text)
         if (
-            _SENTENCE_END_RE.search(text)
-            or (word_count >= MAX_TRANSLATION_UNIT_WORDS and not next_ends_sentence)
-            or (gap > 1.4 and word_count >= 8)
+            _ends_sentence(text)
+            or (word_count >= _unit_word_limit(text) and not next_ends_sentence)
+            or (gap > 1.4 and word_count >= (_KOREAN_GAP_MIN_EOJEOL if korean else 8))
             or index == len(split_segments) - 1
         ):
             flush()

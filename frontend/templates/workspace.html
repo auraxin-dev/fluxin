@@ -4786,6 +4786,12 @@ async function loadSentenceTranslations() {
       lessonData.translation_ready = 1;
       lessonData.translation_done = sentenceUnits.length;
       lessonData.translation_total = sentenceUnits.length;
+    } else if (lessonData && data.translation_status === 'translating'
+               && lessonData.translation_status !== 'translating') {
+      // 后端发现译文缺口并开始补译：恢复轮询，补译结束后自动拉取全部译文
+      lessonData.translation_status = 'translating';
+      translationWasPending = true;
+      if (!subtitlePoll) startPolling();
     }
     applyTranslationSubtitleAvailability();
     updateCurrentSubtitle();
