@@ -19,12 +19,18 @@ def json_completion_kwargs(prompt: str, *, temperature: float, max_tokens: int) 
         "temperature": temperature,
         "max_tokens": max_tokens,
     }
+    kwargs.update(no_thinking_kwargs())
+    return kwargs
+
+
+def no_thinking_kwargs() -> dict:
+    """Extra kwargs that turn off DeepSeek V4's default thinking (empty for other models)."""
     if (
         "api.deepseek.com" in str(ai_config.AI_BASE_URL or "").lower()
         and str(ai_config.AI_MODEL).lower().startswith("deepseek-v4")
     ):
-        kwargs["extra_body"] = {"thinking": {"type": "disabled"}}
-    return kwargs
+        return {"extra_body": {"thinking": {"type": "disabled"}}}
+    return {}
 
 
 def parse_ai_json(choice) -> dict:

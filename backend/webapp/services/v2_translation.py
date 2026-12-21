@@ -7,8 +7,11 @@ import time
 import db
 from analyzer import SentenceAnalyzer
 from schemas import Segment
+from webapp.services.hy_translate import batch_max_chars, batch_size
+from webapp.services.hy_translate import batch_translation_available
 from webapp.services.hy_translate import is_ready as hy_ready
 from webapp.services.hy_translate import translate as hy_translate
+from webapp.services.hy_translate import translate_batch as hy_translate_batch
 
 _WORD_RE = re.compile(r"[A-Za-z]+(?:'[A-Za-z]+)?")
 _SENTENCE_END_RE = re.compile(r"[.!?][\"')\]]?$")
@@ -379,6 +382,47 @@ def build_translation_units(segments: list[dict]) -> list[dict]:
     return out
 
 
+def _translation_batches(texts: list[str]):
+    """Split texts into consecutive batches bounded by line count and characters."""
+    size, max_chars = batch_size(), batch_max_chars()
+    batch: list[str] = []
+    chars = 0
+    for text in texts:
+        if batch and (len(batch) >= size or chars + len(text) > max_chars):
+            yield batch
+            batch, chars = [], 0
+        batch.append(text)
+        chars += len(text)
+    if batch:
+        yield batch
+
+
+def iter_translations(texts: list[str]):
+    """Yield (text, translation) in input order, translating several lines per request.
+
+    A batch whose output cannot be matched line-for-line falls back to one request
+    per line, so a translation is never attached to the wrong sentence. A line whose
+    single-line request raised yields the exception object instead of a string, so
+    each caller decides whether that aborts the job or is counted as a gap.
+    """
+    batched = batch_translation_available() and batch_size() > 1
+    for batch in (_translation_batches(texts) if batched else ([text] for text in texts)):
+        results = None
+        if len(batch) > 1:
+            try:
+                results = hy_translate_batch(batch)
+            except Exception as exc:
+                print(f"[translate] batch of {len(batch)} fell back to single lines: {exc}", flush=True)
+        if results is None:
+            for text in batch:
+                try:
+                    yield text, hy_translate(text)
+                except Exception as exc:
+                    yield text, exc
+            continue
+        yield from zip(batch, results)
+
+
 def translate_reading_blocks(lesson_id: int) -> dict:
     """Reading 课批量翻译：以阅读块句子为源，与 TTS 合成解耦并行运行。
 
@@ -415,11 +459,18 @@ def translate_reading_blocks(lesson_id: int) -> dict:
     )
     done = 0
     try:
+        uncached = [
+            text for text in texts
+            if not str((db.get_v2_sentence(text) or {}).get("translation") or "").strip()
+        ]
+        fresh = iter_translations(uncached)
         for text in texts:
             cached = db.get_v2_sentence(text)
             translation = str((cached or {}).get("translation") or "").strip()
             if not translation:
-                translation = hy_translate(text)
+                _, translation = next(fresh)
+                if isinstance(translation, Exception):
+                    raise translation
                 if not translation:
                     raise RuntimeError("Hy-MT returned an empty translation")
                 db.upsert_v2_sentence(text, translation=translation)
@@ -486,15 +537,19 @@ def translate_lesson_subtitles(lesson_id: int) -> dict:
         buffer_seconds=0, rate=0, ready=False, error="",
     )
     failures = 0
+    # 待译句子按出现顺序去重后分批翻译；同一文本在课程里重复出现只译一次
+    pending_texts = list(dict.fromkeys(unit["text"] for unit in pending))
+    fresh = iter_translations(pending_texts)
+    fresh_results: dict[str, str] = {}
     try:
         for unit in units:
             cached = db.get_v2_sentence(unit["text"])
             translation = str((cached or {}).get("translation") or "").strip()
             if not translation:
-                try:
-                    translation = hy_translate(unit["text"])
-                except Exception:
-                    translation = ""
+                while unit["text"] not in fresh_results:
+                    text, result = next(fresh)
+                    fresh_results[text] = "" if isinstance(result, Exception) else str(result or "")
+                translation = fresh_results[unit["text"]].strip()
                 if not translation:
                     # 单句彻底失败不中止整课：记数跳过，其余句子继续；
                     # 结束后按 failed+retryable 标记，启动恢复会续跑缺口。

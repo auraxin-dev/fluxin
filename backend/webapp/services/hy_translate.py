@@ -121,9 +121,38 @@ def _cloud_translation_ready() -> bool:
     return not (_MODEL_PATH.exists() and _EXECUTABLE.exists())
 
 
-def _translate_with_cloud_ai(text: str) -> str:
+_SYSTEM_PROMPT = "You are a precise translator into Simplified Chinese."
+
+# 批量翻译：一个请求翻译连续多句，显著减少请求数（每个请求之间还有最小间隔）。
+_PROMPT_BATCH = (
+    "Translate each numbered line into Simplified Chinese. The lines are consecutive "
+    "subtitle lines from one video: neighbouring lines may be fragments of the same "
+    "sentence, so read them together for context, but translate only each line's own "
+    "content on its own output line.\n"
+    "Output exactly {count} lines in the same order, each starting with the same "
+    "[number] as its source line. Never merge, split, reorder or skip lines. "
+    "No explanations.\n\n{lines}"
+)
+_BATCH_LINE_RE = re.compile(r"^\s*\[(\d+)\]\s*(.*?)\s*$")
+
+
+class BatchTranslationMismatch(ValueError):
+    """The model's batch output could not be matched line-for-line to the input."""
+
+
+def batch_size() -> int:
+    return int(_env_number("HY_TRANSLATE_BATCH_SIZE", 10, minimum=1, maximum=40))
+
+
+def batch_max_chars() -> int:
+    return int(_env_number("HY_TRANSLATE_BATCH_MAX_CHARS", 1500, minimum=200, maximum=8000))
+
+
+def _cloud_chat(user_content: str, *, max_tokens_hy: int, max_tokens_main: int) -> str:
+    """One cloud chat call with the shared rate limit and retry policy."""
     global _cloud_last_request_at
     cfg = _hy_remote_config()
+    extra: dict = {}
     if cfg:
         from openai import OpenAI
 
@@ -134,9 +163,12 @@ def _translate_with_cloud_ai(text: str) -> str:
         model = cfg["model"]
     else:
         from webapp.runtime import ai_config
+        from webapp.services.ai_json import no_thinking_kwargs
 
         client = ai_config.client
         model = ai_config.AI_MODEL
+        # 翻译不需要推理：DeepSeek V4 默认思考会让每次请求慢 2 倍以上
+        extra = no_thinking_kwargs()
 
     attempts = int(_env_number(
         "HY_TRANSLATE_MAX_ATTEMPTS", 6, minimum=1, maximum=10
@@ -158,14 +190,14 @@ def _translate_with_cloud_ai(text: str) -> str:
                 response = client.chat.completions.create(
                     model=model,
                     messages=[
-                        {"role": "system", "content": "You are a precise translator into Simplified Chinese."},
-                        {"role": "user", "content": _PROMPT_EN_ZH.format(text=text.strip())},
+                        {"role": "system", "content": _SYSTEM_PROMPT},
+                        {"role": "user", "content": user_content},
                     ],
                     temperature=0.1,
-                    # 专用 Hy-MT 不推理，512 足够；主 AI 回退可能是推理模型
-                    # （reasoning 先吃 token），512 会被思考耗尽导致 content 为空，
-                    # 回退路径放宽到 4096。
-                    max_tokens=512 if cfg else 4096,
+                    # 专用 Hy-MT 不推理，token 上限按译文估计即可；主 AI 可能是推理模型
+                    # （reasoning 先吃 token），上限要放宽，否则 content 可能为空。
+                    max_tokens=max_tokens_hy if cfg else max_tokens_main,
+                    **extra,
                 )
                 content = str(response.choices[0].message.content or "").strip()
                 if content:
@@ -194,6 +226,57 @@ def _translate_with_cloud_ai(text: str) -> str:
                 raise TranslationServiceError(
                     message, retryable=retryable, status_code=status
                 ) from exc
+
+
+def _translate_with_cloud_ai(text: str) -> str:
+    return _cloud_chat(
+        _PROMPT_EN_ZH.format(text=text.strip()), max_tokens_hy=512, max_tokens_main=4096,
+    )
+
+
+def parse_batch_translation(content: str, count: int) -> list[str]:
+    """Match "[n] 译文" lines back to the inputs; any doubt raises BatchTranslationMismatch.
+
+    宁可退回逐句翻译，也不能把译文挂到错误的句子上：编号必须正好是 1..count、
+    各出现一次、按顺序、且每行译文非空。
+    """
+    results: list[str] = []
+    for raw_line in str(content or "").splitlines():
+        if not raw_line.strip():
+            continue
+        match = _BATCH_LINE_RE.match(raw_line)
+        if not match:
+            raise BatchTranslationMismatch(f"unnumbered line in batch output: {raw_line[:80]!r}")
+        number, text = int(match.group(1)), match.group(2).strip()
+        if number != len(results) + 1:
+            raise BatchTranslationMismatch(f"expected line [{len(results) + 1}], got [{number}]")
+        if not text:
+            raise BatchTranslationMismatch(f"empty translation for line [{number}]")
+        results.append(text)
+    if len(results) != count:
+        raise BatchTranslationMismatch(f"expected {count} lines, got {len(results)}")
+    return results
+
+
+def batch_translation_available() -> bool:
+    """批量翻译只走云端；本地 Hy-MT（1.8B、2048 上下文）仍逐句翻译。"""
+    return _cloud_translation_ready()
+
+
+def translate_batch(texts: list[str]) -> list[str]:
+    """Translate consecutive lines in one request; raises on any mismatch."""
+    cleaned = [" ".join(str(text or "").split()) for text in texts]
+    if not cleaned or not all(cleaned):
+        raise ValueError("batch translation needs non-empty lines")
+    if len(cleaned) == 1:
+        return [translate(cleaned[0])]
+    lines = "\n".join(f"[{i}] {text}" for i, text in enumerate(cleaned, 1))
+    budget = max(512, sum(len(text) for text in cleaned) * 3)
+    content = _cloud_chat(
+        _PROMPT_BATCH.format(count=len(cleaned), lines=lines),
+        max_tokens_hy=min(budget, 4096), max_tokens_main=min(budget + 4096, 8192),
+    )
+    return parse_batch_translation(content, len(cleaned))
 
 
 def _healthcheck(timeout: float = 2) -> bool:

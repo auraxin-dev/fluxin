@@ -3,6 +3,9 @@ import os
 # 测试套件默认禁用 Docling 子进程（torch 加载慢且本机才装）；
 # 需要真实 Docling 的测试自行 monkeypatch 打开并跳过不可用环境。
 os.environ.setdefault("ELT_DOCLING", "off")
+# 翻译默认逐句（批大小 1），现有用例只替换逐句函数，不会误触真实的批量请求；
+# 批量翻译的用例自行 monkeypatch 打开。
+os.environ.setdefault("HY_TRANSLATE_BATCH_SIZE", "1")
 
 import sys
 from pathlib import Path

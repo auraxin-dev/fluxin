@@ -15,6 +15,7 @@ import re
 
 import db
 from webapp.services.mfa_alignment import apply_aligned_unit_times
+from webapp.services.language_support import HANGUL_CHARS
 from webapp.services.media_reading import build_media_reading_blocks
 from webapp.services.v2_translation import build_translation_units
 from webapp.services.v2_tts import build_timed_reading_blocks, reading_block_sentence_texts
@@ -23,7 +24,8 @@ MEDIA_SOURCE_TYPES = {"youtube", "bilibili", "local_audio", "local_video", "uplo
 ACTIONS = {"replace", "merge_prev", "merge_next", "delete"}
 MAX_PARTS = 20
 MAX_SENTENCE_CHARS = 1500
-_WORD_RE = re.compile(r"[A-Za-z0-9]+(?:['’][A-Za-z0-9]+)*")
+# 词：英文单词/数字，或韩文语节（韩语课程没有逐词时间戳，拆句时按字符比例分配时间）
+_WORD_RE = re.compile(rf"[A-Za-z0-9{HANGUL_CHARS}]+(?:['’][A-Za-z0-9]+)*")
 
 
 class SentenceEditError(ValueError):
@@ -49,7 +51,7 @@ def _clean_parts(texts) -> list[str]:
         if len(part) > MAX_SENTENCE_CHARS:
             raise SentenceEditError("单句太长了，请拆开后再保存")
         if not _WORD_RE.search(part):
-            raise SentenceEditError("每一句至少要包含一个英文单词或数字")
+            raise SentenceEditError("每一句至少要包含一个单词（英文或韩文）或数字")
     return parts
 
 

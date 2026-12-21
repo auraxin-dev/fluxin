@@ -254,3 +254,17 @@ def test_backfill_translates_only_changed_sentences(tmp_path, monkeypatch):
     assert resp.status_code == 200, resp.text
     assert resp.json()["translation_pending"] == 1
     assert spawned == [(lesson_id, ["And it kept going up fast."])]
+
+
+def test_korean_sentences_can_be_edited_and_split():
+    from webapp.services import sentence_editing
+
+    assert sentence_editing._clean_parts(["안녕하세요.", "반갑습니다!"]) == ["안녕하세요.", "반갑습니다!"]
+    pieces = sentence_editing._split_timed(
+        {"text": "안녕하세요. 반갑습니다!", "start": 0.0, "end": 4.0}, ["안녕하세요.", "반갑습니다!"]
+    )
+    assert [p["text"] for p in pieces] == ["안녕하세요.", "반갑습니다!"]
+    assert pieces[0]["end"] == pieces[1]["start"] and 0 < pieces[0]["end"] < 4.0
+    import pytest
+    with pytest.raises(sentence_editing.SentenceEditError):
+        sentence_editing._clean_parts(["……！"])

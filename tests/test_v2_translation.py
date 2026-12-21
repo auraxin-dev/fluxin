@@ -397,3 +397,95 @@ def test_translate_reading_blocks_marks_failure_with_error(tmp_path, monkeypatch
     saved = db.get_v2_lesson(lesson["id"])
     assert saved["translation_status"] == "failed"
     assert "hy-mt down" in saved["translation_error"]
+
+
+def _segments_lesson(db, url, texts):
+    lesson = db.create_v2_lesson(source_type="youtube", source_url=url, video_id="", title="Batch")
+    db.replace_v2_subtitle_segments(lesson["id"], [
+        {"index": i, "start": i * 4.0, "end": i * 4.0 + 4.0, "text": text} for i, text in enumerate(texts)
+    ])
+    return lesson
+
+
+def test_translate_lesson_sends_sentences_in_batches(tmp_path, monkeypatch):
+    import db
+    from webapp.services import v2_translation
+
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "vocab.db")
+    monkeypatch.setenv("HY_TRANSLATE_BATCH_SIZE", "2")
+    db.init_db()
+    texts = ["One.", "Two.", "Three.", "One."]
+    lesson = _segments_lesson(db, "https://youtu.be/batch", texts)
+    batches = []
+    monkeypatch.setattr(v2_translation, "hy_ready", lambda: True)
+    monkeypatch.setattr(v2_translation, "batch_translation_available", lambda: True)
+    monkeypatch.setattr(v2_translation, "hy_translate_batch",
+                        lambda batch: batches.append(list(batch)) or [f"中:{t}" for t in batch])
+    monkeypatch.setattr(v2_translation, "hy_translate", lambda text: f"单:{text}")
+
+    result = v2_translation.translate_lesson_subtitles(lesson["id"])
+
+    assert result["status"] == "ready"
+    # 重复的 "One." 只译一次；三句不同文本分成 2 + 1 两批，单句批直接逐句翻
+    assert batches == [["One.", "Two."]]
+    assert db.get_v2_sentence("One.")["translation"] == "中:One."
+    assert db.get_v2_sentence("Two.")["translation"] == "中:Two."
+    assert db.get_v2_sentence("Three.")["translation"] == "单:Three."
+
+
+def test_mismatched_batch_falls_back_to_single_sentences(tmp_path, monkeypatch):
+    import db
+    from webapp.services import hy_translate, v2_translation
+
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "vocab.db")
+    monkeypatch.setenv("HY_TRANSLATE_BATCH_SIZE", "10")
+    db.init_db()
+    lesson = _segments_lesson(db, "https://youtu.be/mismatch", ["Alpha.", "Beta."])
+
+    def merged_lines(batch):
+        # 模型把两行合成一行：必须拒绝，不能把译文挂错句
+        return hy_translate.parse_batch_translation("[1] 阿尔法。贝塔。", len(batch))
+
+    monkeypatch.setattr(v2_translation, "hy_ready", lambda: True)
+    monkeypatch.setattr(v2_translation, "batch_translation_available", lambda: True)
+    monkeypatch.setattr(v2_translation, "hy_translate_batch", merged_lines)
+    monkeypatch.setattr(v2_translation, "hy_translate", lambda text: f"单:{text}")
+
+    result = v2_translation.translate_lesson_subtitles(lesson["id"])
+
+    assert result["status"] == "ready"
+    assert db.get_v2_sentence("Alpha.")["translation"] == "单:Alpha."
+    assert db.get_v2_sentence("Beta.")["translation"] == "单:Beta."
+
+
+def test_parse_batch_translation_rejects_any_doubt():
+    import pytest
+    from webapp.services.hy_translate import BatchTranslationMismatch, parse_batch_translation
+
+    assert parse_batch_translation("[1] 甲\n\n[2] 乙\n", 2) == ["甲", "乙"]
+    for bad in ("[1] 甲", "[1] 甲\n[3] 丙", "[2] 乙\n[1] 甲", "甲\n乙", "[1] 甲\n[2] ", "[1] 甲\n[2] 乙\n[3] 丙"):
+        with pytest.raises(BatchTranslationMismatch):
+            parse_batch_translation(bad, 2)
+
+
+def test_main_ai_translation_turns_off_deepseek_thinking(monkeypatch):
+    from types import SimpleNamespace
+    from webapp.runtime import ai_config
+    from webapp.services import hy_translate
+
+    calls = []
+
+    def create(**kwargs):
+        calls.append(kwargs)
+        lines = "\n".join(f"[{i}] 译{i}" for i in range(1, 3))
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=lines))])
+
+    monkeypatch.setattr(hy_translate, "_hy_remote_config", lambda: None)
+    monkeypatch.setenv("HY_TRANSLATE_MIN_INTERVAL_SECONDS", "0")
+    monkeypatch.setattr(ai_config, "client", SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create))))
+    monkeypatch.setattr(ai_config, "AI_BASE_URL", "https://api.deepseek.com")
+    monkeypatch.setattr(ai_config, "AI_MODEL", "deepseek-v4-flash")
+
+    assert hy_translate.translate_batch(["Hello.", "World."]) == ["译1", "译2"]
+    assert calls[0]["extra_body"] == {"thinking": {"type": "disabled"}}
+    assert "[1] Hello.\n[2] World." in calls[0]["messages"][1]["content"]
