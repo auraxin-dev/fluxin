@@ -26,7 +26,7 @@ jobs:
           if (-not $version -or $version -eq "master") {
             $version = "snapshot-${{ github.sha }}".Substring(0, 16)
           }
-          $name = "EchoLingo-$version-windows"
+          $name = "Fluxin-$version-windows"
           $stage = Join-Path $env:RUNNER_TEMP $name
           $sourceArchive = Join-Path $env:RUNNER_TEMP "$name-source.zip"
           $zip = Join-Path $env:GITHUB_WORKSPACE "$name.zip"
@@ -77,7 +77,7 @@ jobs:
             Copy-Item -Destination $bundleDir -Force
           $versionLine = (& (Join-Path $bundleDir "tesseract.exe") --version 2>$null | Select-Object -First 1)
           @"
-          EchoLingo portable Tesseract runtime
+          Fluxin portable Tesseract runtime
           $versionLine
 
           This directory was assembled from the UB-Mannheim.TesseractOCR
@@ -146,7 +146,7 @@ jobs:
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: EchoLingo-windows-package
+          name: Fluxin-windows-package
           path: |
             ${{ steps.package.outputs.zip_path }}
             ${{ steps.package.outputs.sha_path }}

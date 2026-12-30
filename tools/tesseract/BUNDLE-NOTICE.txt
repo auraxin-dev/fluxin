@@ -1,4 +1,4 @@
-EchoLingo portable Tesseract runtime
+Fluxin portable Tesseract runtime
 tesseract v5.4.0.20240606
 
 This directory was assembled from the UB-Mannheim.TesseractOCR

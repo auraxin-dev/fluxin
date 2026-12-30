@@ -1,4 +1,4 @@
-"""One-click installer for EchoLingo's optional local translation runtime."""
+"""One-click installer for Fluxin's optional local translation runtime."""
 from __future__ import annotations
 
 import hashlib
@@ -94,7 +94,7 @@ def _download_verified(url: str, expected_sha256: str, destination: Path) -> Non
     destination.parent.mkdir(parents=True, exist_ok=True)
     partial = destination.with_suffix(destination.suffix + ".part")
     partial.unlink(missing_ok=True)
-    request = urllib.request.Request(url, headers={"User-Agent": "EchoLingo/1.0"})
+    request = urllib.request.Request(url, headers={"User-Agent": "Fluxin/1.0"})
     try:
         with urllib.request.urlopen(request, timeout=60) as response, partial.open("wb") as output:
             shutil.copyfileobj(response, output, length=8 * 1024 * 1024)

@@ -156,7 +156,7 @@ _OEMBED_URL = "https://www.youtube.com/oembed?format=json&url=https://www.youtub
 
 
 def youtube_embed_allowed(video_id: str, *, timeout: float = 8.0) -> bool | None:
-    """导入前检查视频能否在其他网站嵌入播放（EchoLingo 用 YouTube 嵌入播放器）。
+    """导入前检查视频能否在其他网站嵌入播放（Fluxin 用 YouTube 嵌入播放器）。
 
     YouTube oEmbed：200 = 允许嵌入；401 = 上传者禁止嵌入；404 = 视频不存在或私享。
     返回 True / False；网络异常、限流等无法判断时返回 None（调用方放行，不挡导入）。

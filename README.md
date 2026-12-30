@@ -1,12 +1,14 @@
-# EchoLingo
+# Fluxin
 
 Turn English videos, audio, and articles you genuinely care about into personal lessons for listening, close reading, practice, and review.
 
 [简体中文](README.zh-CN.md) · [Installation](#installation-and-configuration) · [Features](#features) · [Documentation](#documentation)
 
-> EchoLingo is an open-source, local-first learning tool for individual learners. It keeps the original audio, sentences, and context at the center, then uses AI for organization, explanation, and feedback.
+> Fluxin is an open-source, local-first learning tool for individual learners. It keeps the original audio, sentences, and context at the center, then uses AI for organization, explanation, and feedback.
 
-![EchoLingo course import](docs/screenshots/import-sources.png)
+![Fluxin course import](docs/screenshots/import-sources.png)
+
+> Fluxin is based on [EchoLingo](https://github.com/shine11224/EchoLingo) by shine11224. The story below is from the original project.
 
 ## Why EchoLingo exists
 
@@ -30,7 +32,7 @@ AI is not the learner here. It builds navigation, explains language, organizes s
 
 ### 1. Import material you want to learn from
 
-EchoLingo accepts YouTube, Bilibili, article URLs, local audio and video, text and PDF files, plus optional Baidu Drive imports. Course generation uses the transcription, translation, and wordlist options you configure.
+Fluxin accepts YouTube, Bilibili, article URLs, local audio and video, text and PDF files, plus optional Baidu Drive imports. Course generation uses the transcription, translation, and wordlist options you configure.
 
 ### 2. Understand the audio first
 
@@ -137,8 +139,8 @@ Notes:
 ### 1. Clone and install
 
 ```bash
-git clone https://github.com/shine11224/EchoLingo.git
-cd EchoLingo
+git clone https://github.com/auraxin-dev/fluxin.git
+cd fluxin
 python -m venv .venv
 ```
 
@@ -174,11 +176,11 @@ GROQ_API_KEY=
 DICT_DIR=
 ```
 
-`AI_API_KEY` powers outlines, AI reading assistance, language analysis, correction, and memory stories. EchoLingo calls OpenAI Chat Completions-compatible APIs. Settings includes presets for DeepSeek, Qwen, Kimi Platform, and Kimi Code, and also accepts a custom Base URL and model ID.
+`AI_API_KEY` powers outlines, AI reading assistance, language analysis, correction, and memory stories. Fluxin calls OpenAI Chat Completions-compatible APIs. Settings includes presets for DeepSeek, Qwen, Kimi Platform, and Kimi Code, and also accepts a custom Base URL and model ID.
 
 > Provider model names and regional availability can change. Confirm the current model ID in your provider console. Kimi Platform and Kimi Code use different endpoints and keys and must not be mixed.
 
-### 3. Start EchoLingo
+### 3. Start Fluxin
 
 ```bash
 python backend/fastapi_server.py
@@ -188,7 +190,7 @@ Open [http://localhost:5173](http://localhost:5173). On first run, visit Setting
 
 ### Windows Release package
 
-Each `v*` tag can publish a `EchoLingo-<version>-windows.zip` asset. Extract it
+Each `v*` tag can publish a `Fluxin-<version>-windows.zip` asset. Extract it
 to a folder you own, then run PowerShell from that folder:
 
 ```powershell
@@ -236,7 +238,7 @@ Set `ELT_DOCLING=off` to skip Docling. Set `ELT_OCR_ENGINE=tesseract` or `easyoc
 
 ### Baidu Drive
 
-Baidu Drive is optional. Open **Settings → Baidu Drive**, confirm installation of the official `bdpan` component, and finish local OAuth authorization. EchoLingo does not request a Baidu password or browser cookie. Authorization is stored locally by `bdpan`, and access is limited to `/apps/bdpan/`. See [docs/BAIDU_PAN.md](docs/BAIDU_PAN.md) for the complete flow.
+Baidu Drive is optional. Open **Settings → Baidu Drive**, confirm installation of the official `bdpan` component, and finish local OAuth authorization. Fluxin does not request a Baidu password or browser cookie. Authorization is stored locally by `bdpan`, and access is limited to `/apps/bdpan/`. See [docs/BAIDU_PAN.md](docs/BAIDU_PAN.md) for the complete flow.
 
 ## Configuration reference
 
@@ -262,7 +264,7 @@ Without an AI key, the bundled ECDICT, wordlists, basic lesson browsing, and loc
 ## Data and project boundaries
 
 - The public build is a single-user, local application. It does not include accounts, subscriptions, multi-user collaboration, or cloud sync.
-- Lessons, collections, and learning records stay on the computer running EchoLingo. Third-party AI or transcription providers receive the text or audio needed for the request; review the privacy policy of the provider you choose.
+- Lessons, collections, and learning records stay on the computer running Fluxin. Third-party AI or transcription providers receive the text or audio needed for the request; review the privacy policy of the provider you choose.
 - YouTube, Bilibili, and Baidu Drive imports may fail because of login, cookie, regional, or upstream policy changes.
 - AI-generated definitions, language analysis, and corrections can be wrong. Check important points against the source and a dictionary.
 - Only process content you have the right to use, and follow the source platform's terms and copyright requirements.

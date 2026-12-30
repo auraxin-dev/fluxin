@@ -1,6 +1,6 @@
 # Windows Release 安装包
 
-这是 EchoLingo 的 Windows 安装脚本。Release ZIP 不携带 `.venv`、API Key 或 AI 模型；构建流程会把可直接运行的 Tesseract OCR 运行时（英文 `eng` 与方向检测 `osd` 数据）放入 `tools/tesseract/`。FFmpeg 仍由脚本通过 `winget` 安装。
+这是 Fluxin 的 Windows 安装脚本。Release ZIP 不携带 `.venv`、API Key 或 AI 模型；构建流程会把可直接运行的 Tesseract OCR 运行时（英文 `eng` 与方向检测 `osd` 数据）放入 `tools/tesseract/`。FFmpeg 仍由脚本通过 `winget` 安装。
 
 在解压后的目录中，以 PowerShell 执行：
 

@@ -1,12 +1,14 @@
-# EchoLingo
+# Fluxin
 
 把你真正感兴趣的英文视频、音频和文章，整理成一套可以听懂、精读、练习和复习的个人课程。
 
 [English](README.md) · [安装与配置](#安装与配置) · [功能说明](#功能说明) · [项目文档](#项目文档)
 
-> EchoLingo 是一个本地优先、面向个人学习的开源英语学习工具。它不会替你选择“标准教材”，而是尽量保留原始素材的声音、句子和上下文，再把 AI 用在整理、解释与反馈上。
+> Fluxin 是一个本地优先、面向个人学习的开源英语学习工具。它不会替你选择“标准教材”，而是尽量保留原始素材的声音、句子和上下文，再把 AI 用在整理、解释与反馈上。
 
-![EchoLingo 课程导入页](docs/screenshots/import-sources.png)
+![Fluxin 课程导入页](docs/screenshots/import-sources.png)
+
+> Fluxin 基于 shine11224 的开源项目 [EchoLingo](https://github.com/shine11224/EchoLingo) 二次开发。下面这段是原项目的由来。
 
 ## 为什么做这个工具
 
@@ -137,8 +139,8 @@ Reading 模式保留整篇字幕文稿。你可以点击任意句子播放原声
 ### 1. 克隆并安装依赖
 
 ```bash
-git clone https://github.com/shine11224/EchoLingo.git
-cd EchoLingo
+git clone https://github.com/auraxin-dev/fluxin.git
+cd fluxin
 python -m venv .venv
 ```
 
@@ -174,7 +176,7 @@ GROQ_API_KEY=
 DICT_DIR=
 ```
 
-`AI_API_KEY` 用于大纲、AI 伴读、词句分析、批改和记忆故事等功能。EchoLingo 通过 OpenAI Chat Completions 兼容接口调用模型；设置页提供 DeepSeek、Qwen、Kimi Platform 和 Kimi Code 的预设，也可以手动填写其他兼容服务的 Base URL 与模型 ID。
+`AI_API_KEY` 用于大纲、AI 伴读、词句分析、批改和记忆故事等功能。Fluxin 通过 OpenAI Chat Completions 兼容接口调用模型；设置页提供 DeepSeek、Qwen、Kimi Platform 和 Kimi Code 的预设，也可以手动填写其他兼容服务的 Base URL 与模型 ID。
 
 > 模型名和可用区域可能随服务商调整，请以你所使用平台的控制台为准。Kimi Platform 与 Kimi Code 使用不同的地址和 Key，不要混用。
 
@@ -188,7 +190,7 @@ python backend/fastapi_server.py
 
 ### Windows Release 安装包
 
-每个 `v*` 标签都会生成一个 `EchoLingo-<版本>-windows.zip` Release 资产。
+每个 `v*` 标签都会生成一个 `Fluxin-<版本>-windows.zip` Release 资产。
 下载并解压后，在解压目录中用 PowerShell 执行：
 
 ```powershell
@@ -235,7 +237,7 @@ pip install -r requirements-optional.txt
 
 ### 百度网盘
 
-百度网盘是可选能力。进入“设置 → 百度网盘”，确认安装官方 `bdpan` 组件并完成本地 OAuth 授权。EchoLingo 不读取百度密码或浏览器 Cookie，授权信息由 `bdpan` 保存在当前电脑；访问范围限制在 `/apps/bdpan/`。详细步骤见 [docs/BAIDU_PAN.md](docs/BAIDU_PAN.md)。
+百度网盘是可选能力。进入“设置 → 百度网盘”，确认安装官方 `bdpan` 组件并完成本地 OAuth 授权。Fluxin 不读取百度密码或浏览器 Cookie，授权信息由 `bdpan` 保存在当前电脑；访问范围限制在 `/apps/bdpan/`。详细步骤见 [docs/BAIDU_PAN.md](docs/BAIDU_PAN.md)。
 
 ## 配置速查
 
@@ -259,7 +261,7 @@ pip install -r requirements-optional.txt
 没有 AI Key 时，内置 ECDICT、词表、基础课程浏览和本地学习数据仍可使用；AI 大纲、问答、深度分析、批改与故事生成不可用。转写和翻译是否需要网络，取决于你选择本地组件还是云端服务。
 
 ## 数据与使用边界
-- 课程、收藏和学习记录保存在运行 EchoLingo 的电脑上；第三方 AI / 转写接口会接收完成请求所需的文本或音频，请自行了解所选服务商的隐私政策。
+- 课程、收藏和学习记录保存在运行 Fluxin 的电脑上；第三方 AI / 转写接口会接收完成请求所需的文本或音频，请自行了解所选服务商的隐私政策。
 - YouTube、Bilibili、百度网盘等第三方来源可能因登录、Cookie、地区或平台策略变化而导入失败。
 - AI 生成的词义、句式分析和批改可能出错；重要内容请结合原文和词典复核。
 - 请只处理你有权使用的内容，并遵守素材来源平台的条款与版权要求。

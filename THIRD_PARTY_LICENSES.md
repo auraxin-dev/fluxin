@@ -1,6 +1,7 @@
 # Third-Party Notices
 
-EchoLingo is built on open-source software. Our own code is licensed under
+Fluxin is a modified version of [EchoLingo](https://github.com/shine11224/EchoLingo)
+by shine11224 and is built on open-source software. Our own code is licensed under
 [PolyForm Noncommercial 1.0.0](LICENSE); the components below remain under
 their own licenses, which permit this usage. Runtime Python dependencies are
 installed via pip and can be replaced or upgraded independently.
@@ -32,13 +33,13 @@ installed via pip and can be replaced or upgraded independently.
 
 edge-tts is licensed under LGPLv3. It is used as an unmodified, separately
 installed Python library (dynamic import at runtime). You may replace or
-upgrade it independently of EchoLingo (`pip install -U edge-tts`), which
+upgrade it independently of Fluxin (`pip install -U edge-tts`), which
 satisfies the LGPL replacement requirement. Its license text is available at
 https://github.com/rany2/edge-tts
 
 ## External programs (user-installed, not distributed)
 
-- **ffmpeg** — LGPL/GPL depending on build. EchoLingo invokes the ffmpeg/yt-dlp
+- **ffmpeg** — LGPL/GPL depending on build. Fluxin invokes the ffmpeg/yt-dlp
   executables you install yourself as separate processes; no ffmpeg code or
   binaries are included in this repository.
 - **Tesseract** — Apache-2.0. `pytesseract` is only the Python wrapper; the
@@ -54,12 +55,12 @@ https://github.com/rany2/edge-tts
 ## Built-in dictionary data (open license)
 
 - **ECDICT** — the default dictionary database, © skywind3000,
-  [MIT License](https://github.com/skywind3000/ECDICT). EchoLingo bundles a
+  [MIT License](https://github.com/skywind3000/ECDICT). Fluxin bundles a
   compiled SQLite copy at `resources/ecdict/ecdict.db` for offline use.
 
 ## Online services (user-configured, subject to their own terms)
 
-EchoLingo calls these third-party services over the network; your use of them is
+Fluxin calls these third-party services over the network; your use of them is
 governed by each provider's terms of service:
 
 - **DeepSeek API** — default LLM for word/sentence analysis (configurable to any
@@ -106,7 +107,7 @@ wordlist data shipped in this repo, is original and self-authored.
 
 ### Tencent HY-MT1.5 (local translation)
 
-EchoLingo can drive a locally installed Tencent HY-MT1.5 GGUF model (e.g.
+Fluxin can drive a locally installed Tencent HY-MT1.5 GGUF model (e.g.
 `models/HY-MT1.5-1.8B-Q4_K_M.gguf`) through a local llama.cpp server
 (llama.cpp itself is MIT). **No model weights are distributed by this
 repository.** The Windows x64 one-click installer downloads the pinned model
@@ -120,7 +121,7 @@ Copyright © 2025 Tencent. All Rights Reserved. The trademark rights of
 
 Key terms of the
 [Tencent HY Community License Agreement](https://github.com/Tencent-Hunyuan/HY-MT/blob/main/License.txt)
-that apply to anyone using the model with EchoLingo:
+that apply to anyone using the model with Fluxin:
 
 - **Territory** — the license does NOT apply in the European Union, United
   Kingdom and South Korea; using the model there is unlicensed.

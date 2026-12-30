@@ -13,7 +13,7 @@ $BundledFfmpegDir = Join-Path $RepoRoot "tools\ffmpeg"
 $BundledFfmpeg = Join-Path $BundledFfmpegDir "ffmpeg.exe"
 
 if (-not (Test-Path -LiteralPath $VenvPython)) {
-    throw "尚未安装 EchoLingo。请先运行 .\installer\install.ps1。"
+    throw "尚未安装 Fluxin。请先运行 .\installer\install.ps1。"
 }
 if (-not (Test-Path -LiteralPath $Server)) {
     throw "找不到后端入口: $Server"
@@ -32,5 +32,5 @@ if (Test-Path -LiteralPath $BundledFfmpeg) {
     $env:Path = "$BundledFfmpegDir;$env:Path"
     Write-Host "使用 Release 包内 FFmpeg：$BundledFfmpeg" -ForegroundColor DarkGray
 }
-Write-Host "EchoLingo 正在启动：http://localhost:5173" -ForegroundColor Green
+Write-Host "Fluxin 正在启动：http://localhost:5173" -ForegroundColor Green
 & $VenvPython $Server

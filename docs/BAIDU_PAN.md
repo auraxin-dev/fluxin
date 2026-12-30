@@ -1,19 +1,19 @@
 # Baidu Drive setup
 
-EchoLingo does not collect or synchronize a user's Baidu Drive credentials. Each user authorizes `bdpan` only on the computer that runs EchoLingo.
+Fluxin does not collect or synchronize a user's Baidu Drive credentials. Each user authorizes `bdpan` only on the computer that runs Fluxin.
 
 ## One-click setup
 
-Open **Learning resources → Baidu Drive setup**. On first use EchoLingo shows all installation metadata before it changes the computer:
+Open **Learning resources → Baidu Drive setup**. On first use Fluxin shows all installation metadata before it changes the computer:
 
 - source: the [official Baidu Drive `bdpan-storage` project](https://github.com/baidu-netdisk/bdpan-storage)
 - pinned CLI installer version
 - detected platform and installation location
 - exact official CDN URL and SHA-256 checksum
 
-Select **Confirm and install**. EchoLingo downloads only the pinned installer, enforces its SHA-256 checksum, runs the official non-interactive installer, and detects the installed executable without requiring a `PATH` or `.env` change. Installation never starts automatically on page load.
+Select **Confirm and install**. Fluxin downloads only the pinned installer, enforces its SHA-256 checksum, runs the official non-interactive installer, and detects the installed executable without requiring a `PATH` or `.env` change. Installation never starts automatically on page load.
 
-After installation the Baidu authorization page opens automatically. Approve access, return to EchoLingo, paste the 32-character authorization code, and select **Complete authorization**. The code is sent to `bdpan` through standard input and is not exposed in process arguments.
+After installation the Baidu authorization page opens automatically. Approve access, return to Fluxin, paste the 32-character authorization code, and select **Complete authorization**. The code is sent to `bdpan` through standard input and is not exposed in process arguments.
 
 If `bdpan` is already installed, the page skips installation and shows **Start authorization**.
 
@@ -32,12 +32,12 @@ Verify the result without printing tokens:
 bdpan whoami
 ```
 
-Return to EchoLingo and select **Recheck**. When the status changes to configured, the Baidu Drive import card can accept a share link or browse files in the app data directory.
+Return to Fluxin and select **Recheck**. When the status changes to configured, the Baidu Drive import card can accept a share link or browse files in the app data directory.
 
 ## Security and scope
 
 - OAuth credentials remain in the local `bdpan` configuration. Never commit or share that configuration.
-- EchoLingo does not ask for a Baidu password or browser cookie.
+- Fluxin does not ask for a Baidu password or browser cookie.
 - The integration works within Baidu Drive's app data scope (`/apps/bdpan/`).
 - Installer download and execution endpoints accept requests only from the loopback interface.
 - If the token expires, repeat the in-app authorization flow and select **Recheck**.

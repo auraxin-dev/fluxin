@@ -337,7 +337,7 @@ PATTERN_SCENARIO_PROMPT = """
 """
 
 LESSON_AI_RECOMMENDATION_PROMPT = """\
-你是 EchoLingo 的精学推荐助手。请通读这节课的句子，选出最值得学习者投入的内容，既要帮助理解这节课，也要帮助日常表达。
+你是 Fluxin 的精学推荐助手。请通读这节课的句子，选出最值得学习者投入的内容，既要帮助理解这节课，也要帮助日常表达。
 
 课程标题：{lesson_title}
 句子列表（JSON，key 为句子编号）：

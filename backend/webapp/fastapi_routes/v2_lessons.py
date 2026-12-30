@@ -254,7 +254,7 @@ def _require_youtube_embeddable(url: str) -> None:
     if youtube_embed_allowed(extract_video_id(url or "")) is False:
         raise HTTPException(
             status_code=422,
-            detail="这个视频的上传者禁止在其他网站播放，EchoLingo 无法播放它。请换一个视频。",
+            detail="这个视频的上传者禁止在其他网站播放，Fluxin 无法播放它。请换一个视频。",
         )
 
 

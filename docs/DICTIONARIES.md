@@ -2,7 +2,7 @@
 
 ## Built-in: ECDICT
 
-EchoLingo's dictionary is [ECDICT](https://github.com/skywind3000/ECDICT) (MIT License) — a free English-Chinese database with ~770K entries, IPA phonetics, word frequency (BNC/COCA) and inflection data. A ready-to-use `resources/ecdict/ecdict.db` is bundled with EchoLingo, so a fresh clone works immediately.
+Fluxin's dictionary is [ECDICT](https://github.com/skywind3000/ECDICT) (MIT License) — a free English-Chinese database with ~770K entries, IPA phonetics, word frequency (BNC/COCA) and inflection data. A ready-to-use `resources/ecdict/ecdict.db` is bundled with Fluxin, so a fresh clone works immediately.
 
 To refresh the database from the current upstream CSV, run:
 
